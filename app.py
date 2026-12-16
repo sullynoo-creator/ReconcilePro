@@ -6,11 +6,22 @@ import thuat_toan as tt
 st.set_page_config(page_title='ReconcilePro', page_icon='🏦', layout='wide')
 st.markdown("""<style>
 .stApp {background:#F5F7FA;}
+[data-testid="stSidebar"] [role="radiogroup"] {gap:8px;}
+[data-testid="stSidebar"] [role="radiogroup"] label {padding:8px;border-radius:8px;}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {background:#DCE6F2;}
 [data-testid="stMetric"] {background:white;border:1px solid #DCE5F0;border-radius:12px;padding:16px;min-height:125px;}
 [data-testid="stMetricValue"] {font-size:clamp(18px,2vw,28px);color:#17365D;}
+.rp-kpi-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:12px 0 24px;}
+.rp-kpi {background:#fff;border:1px solid #DCE5F0;border-radius:14px;padding:18px;min-height:166px;display:flex;flex-direction:column;box-sizing:border-box;box-shadow:0 2px 8px #17365d08;}
+.rp-kpi-icon {color:#17365D;height:26px;margin-bottom:8px;}
+.rp-kpi-label {font-size:14px;color:#42566D;line-height:1.4;min-height:40px;}
+.rp-kpi-value {font-size:clamp(17px,2vw,29px);font-weight:700;color:#17365D;line-height:1.25;overflow-wrap:anywhere;margin-top:auto; font-variant-numeric:tabular-nums;}
+.rp-kpi-unit {font-size:13px;color:#64748B;margin-top:6px;}
+@media(max-width:900px){.rp-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:480px){.rp-kpi-grid{grid-template-columns:1fr;}}
 .rp-header {background:#17365D;color:white;padding:16px;border-radius:14px;margin-bottom:12px;}
 .rp-header h1 {color:white;margin:0;padding:0;}
-</style><div class="rp-header"><h1>ReconcilePro · V2.1</h1><p> BANKING RECONCILIATION SYSTEM</p><small>HUB · BAF713 · NHÓM 6</small></div>""", unsafe_allow_html=True)
+</style><div class="rp-header"><h1>ReconcilePro · V2.3</h1><p> BANKING RECONCILIATION SYSTEM</p><small>HUB · BAF713 · NHÓM 6</small></div>""", unsafe_allow_html=True)
 st.sidebar.header('Điều khiển đối soát')
 SIZES = (100, 1000, 10000)
 STATUSES = ['MATCHED','WITHIN_TOLERANCE','DISCREPANCY','REVIEW_REQUIRED','ONLY_BANK','ONLY_ENTERPRISE','DUPLICATE','INVALID']
@@ -38,6 +49,8 @@ if st.sidebar.button('Chạy đối soát', type='primary'):
         st.success('Đối soát hoàn tất.')
     except Exception as exc:
         st.error(f'Không thể đối soát: {exc}')
+st.sidebar.divider()
+page = st.sidebar.radio('Điều hướng', ['Tổng quan', 'Kết quả đối soát', 'Top-K sai lệch', 'Tra cứu', 'CTDL & Giải thuật', 'Xuất báo cáo'], key='rp_navigation')
 if 'run' not in st.session_state:
     st.info('Chọn quy mô và nhấn Chạy đối soát.')
     st.stop()
@@ -65,13 +78,27 @@ def show(rows):
         table = table.style.applymap(shade, subset=['Trạng thái'])
     st.dataframe(table, hide_index=True, use_container_width=True)
 
-a,b,c,d,e,f = st.tabs(['Tổng quan','Kết quả đối soát','Top-K sai lệch','Tra cứu','CTDL & Giải thuật','Xuất báo cáo'])
-with a:
+st.subheader(page)
+if page == 'Tổng quan':
     labels = [('Tổng tiền ngân hàng','total_bank'),('Tổng tiền doanh nghiệp','total_enterprise'),('Chênh lệch ròng','net_discrepancy'),('Sai lệch tuyệt đối','absolute_discrepancy'),('Sai lệch ngoài ngưỡng','discrepancy_outside_tolerance'),('Tỷ lệ khớp hoàn toàn','matching_rate')]
-    cols = st.columns(3)
+    icons = [
+        '<path d="M3 10h18L12 3 3 10zm2 10h14M7 10v8m5-8v8m5-8v8"/>',
+        '<path d="M4 21V5h10v16M14 10h6v11M2 21h20M7 8h4m-4 4h4m-4 4h4"/>',
+        '<path d="M3 7h17l-4-4m4 4-4 4M21 17H4l4-4m-4 4 4 4"/>',
+        '<path d="M4 20V4m0 16h16M8 16v-4m5 4V8m5 8V5"/>',
+        '<path d="M12 3 2 21h20L12 3zm0 6v5m0 3v1"/>',
+        '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+    ]
+    cards = []
     for i,(label,key) in enumerate(labels):
         v = stats[key]
-        cols[i%3].metric(label, 'Không xác định' if v is None else (f'{v:.2f}%'.replace('.', ',') if key=='matching_rate' else f'{fmt(v)} đ'))
+        is_rate = key == 'matching_rate'
+        value = 'Không xác định' if v is None else (f'{v:.2f}%'.replace('.', ',') if is_rate else fmt(v))
+        unit = 'Tỷ lệ (%)' if is_rate else 'VNĐ'
+        color = '#B52032' if key == 'discrepancy_outside_tolerance' or (key == 'net_discrepancy' and v is not None and v < 0) else '#17365D'
+        icon = f'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{icons[i]}</svg>'
+        cards.append(f'<div class="rp-kpi"><div class="rp-kpi-icon">{icon}</div><div class="rp-kpi-label">{label}</div><div class="rp-kpi-value" style="color:{color}">{value}</div><div class="rp-kpi-unit">{unit}</div></div>')
+    st.markdown('<div class="rp-kpi-grid">'+''.join(cards)+'</div>', unsafe_allow_html=True)
     counts = df['result_status'].value_counts().reindex(STATUSES,fill_value=0)
     st.subheader('Phân bố kết quả đối soát')
     import html
@@ -87,11 +114,11 @@ with a:
     st.subheader('Chất lượng dữ liệu đầu vào')
     st.caption('Số bản ghi trước và sau tiền xử lý theo từng nguồn.')
     show([dict(p['bank']['summary'], source='Ngân hàng'),dict(p['enterprise']['summary'], source='Doanh nghiệp')])
-with b:
+elif page == 'Kết quả đối soát':
     status = st.selectbox('Trạng thái',['Tất cả']+STATUSES, format_func=lambda x: x if x=='Tất cả' else f'{VI[x]} ({x})')
     filtered = rows if status=='Tất cả' else tt.filter_by_status(rows,status)
     st.write(f'{len(filtered):,} dòng'); show(filtered)
-with c:
+elif page == 'Top-K sai lệch':
     k = st.number_input('Số giao dịch ưu tiên',1,100,5)
     st.subheader('Heap Top-K · Ưu tiên sai lệch lớn')
     top = tt.get_top_k(tt.extract_discrepancies(rows),int(k))
@@ -106,7 +133,7 @@ with c:
     st.caption('Min-Heap giữ tối đa K phần tử; khi đồng hạng ưu tiên thứ tự đầu vào. Thứ tự đầu vào có thể khác giữa các lần chạy. Bảng dưới là kết quả Merge Sort của lõi.')
     with st.expander('Danh sách Merge Sort'):
         show(p['discrepancies'])
-with d:
+elif page == 'Tra cứu':
     code = st.text_input('Mã giao dịch',placeholder='GD00001')
     if st.button('Tìm kiếm'):
         if not code.strip(): st.warning('Vui lòng nhập mã.')
@@ -122,7 +149,7 @@ with d:
                         col.metric(label,'—' if v is None else fmt(v)+' đ')
                 show(found)
             else: st.warning('Không tìm thấy giao dịch.')
-with e:
+elif page == 'CTDL & Giải thuật':
     st.subheader('Minh họa cấu trúc dữ liệu trên dữ liệu đã tiền xử lý')
     # Các chỉ mục dưới đây chỉ dùng để minh họa, không thay thế thuật toán lõi.
     bi = {r['transaction_id']:r for r in p['bank']['valid']}
@@ -156,7 +183,7 @@ with e:
     for col,(_,r) in zip(st.columns(3),bench.iterrows()):
         col.metric(f"{fmt(r['Quy mô'])} giao dịch",f"{r['Tỷ số tốc độ']:.2f}×".replace('.',','))
     st.bar_chart(bench.set_index('Quy mô')['Tỷ số tốc độ'])
-with f:
+elif page == 'Xuất báo cáo':
     # Dùng thư mục tạm riêng để tránh ghi đè giữa các phiên truy cập cloud.
     from tempfile import TemporaryDirectory
     filename=f'bao_cao_size_{active}.csv'
@@ -169,4 +196,4 @@ with f:
     show(rows[:10])
     st.download_button('Tải báo cáo CSV',content,filename,'text/csv',type='primary')
 st.divider()
-st.caption('ReconcilePro V2.1 · Dữ liệu mô phỏng phục vụ học tập')
+st.caption('ReconcilePro V2.3 · Dữ liệu mô phỏng phục vụ học tập')
