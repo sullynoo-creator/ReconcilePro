@@ -1,0 +1,15 @@
+RECONCILEPRO V3.0 — KIỂM THỬ 18/12/2026
+Python 3.12.16; Streamlit 1.68.0; pandas 2.2.3; Plotly 6.9.0.
+1. Cú pháp: app.py, thuat_toan.py, test_app_v3.py — PASS.
+2. thuat_toan.py: so sánh từng byte với ReconcilePro_Streamlit.zip ban đầu — giống hệt.
+   So sánh nội dung với cell ghi thuat_toan.py của Notebook Run All — trùng sau bỏ khoảng trắng đầu/cuối.
+3. Streamlit AppTest: một bộ unittest chứa ba subtest quy mô × sáu trang và các thao tác.
+   PASS 100: 108 dòng, 8 trạng thái đúng, KPI, lọc, Top-K, tra cứu, nút tải, xuất CSV 12 cột.
+   PASS 1.000: 1.008 dòng, 8 trạng thái đúng, KPI, lọc, Top-K, tra cứu, nút tải, xuất CSV 12 cột.
+   PASS 10.000: 10.008 dòng, 8 trạng thái đúng, KPI, lọc, Top-K, tra cứu, nút tải, xuất CSV 12 cột.
+   PASS giữ kết quả cũ khi đổi quy mô nhưng chưa nhấn chạy.
+4. Benchmark: đối chiếu số trung bình 5 lượt, tỷ số đầy đủ với output Notebook; không đo lại.
+5. Khởi động máy chủ Streamlit local — PASS.
+6. CHƯA XÁC MINH: render/hover trực quan, download thực qua trình duyệt và bố cục trên điện thoại/máy chiếu
+   (Chromium không thực thi được trong môi trường); không deploy lên nhánh GitHub hoặc Streamlit Cloud của nhóm.
+   AppTest đã xác minh nút download được tạo và hàm xuất dữ liệu CSV đúng quy định.
