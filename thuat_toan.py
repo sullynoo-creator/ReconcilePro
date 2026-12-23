@@ -6,26 +6,22 @@ kiểm thử và đo hiệu năng trên cùng một mã nguồn.
 
 Dữ liệu chỉ là MÔ PHỎNG — không dùng thông tin thật của khách hàng.
 """
-# Nạp thành phần từ __future__.
 from __future__ import annotations
-# Nạp thư viện csv.
-import csv
-# Nạp thư viện os.
-import os
-# Nạp thư viện random.
-import random
-# Nạp thành phần từ datetime.
-from datetime import datetime, timedelta
-# Nạp thành phần từ pathlib.
-from pathlib import Path
+import csv  # Đọc/ghi CSV.
+import heapq  # Min-Heap cho Top-K.
+from pathlib import Path  # Quản lý đường dẫn.
+from pprint import pprint  # In kết quả CLI.
+import os  # Tạo thư mục khi lưu dữ liệu.
+import random  # Sinh dữ liệu mô phỏng có seed.
+from datetime import datetime, timedelta  # Xử lý ngày giờ.
 
-# Xác định DATA_DIR phục vụ bước xử lý tiếp theo.
+# Thư mục chứa dữ liệu chính.
 DATA_SIZES = (100, 1000, 10000)  # Ba quy mô chính.
 DATA_DIR = Path("data")
-# Xác định RESULT_DIR phục vụ bước xử lý tiếp theo.
+# Thư mục lưu báo cáo và kiểm thử.
 RESULT_DIR = Path("results")
 
-# Xác định FIELDS phục vụ bước xử lý tiếp theo.
+# Sáu trường chuẩn của CSV đầu vào.
 FIELDS = [
     "transaction_id",
     "account_id",
@@ -35,7 +31,7 @@ FIELDS = [
     "status"
 ]
 
-# Xác định VALID_STATUSES phục vụ bước xử lý tiếp theo.
+# Ba trạng thái nghiệp vụ hợp lệ.
 VALID_STATUSES = ("SUCCESS", "FAILED", "PENDING")
 
 
@@ -56,17 +52,14 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
     # Xác định danh sách kết quả kỳ vọng.
     expected_results = []
 
-    # Kiểm tra điều kiện n <= 0.
     if n <= 0:
-        # Trả kết quả cho nơi gọi hàm.
         return bank_rows, enterprise_rows, expected_results
 
-    # Xác định base_date phục vụ bước xử lý tiếp theo.
+    # Mốc đầu của khoảng ngày mô phỏng.
     base_date = datetime(2026, 11, 28, 8, 0, 0)
-    # Xác định accounts phục vụ bước xử lý tiếp theo.
+    # Danh sách tài khoản mô phỏng, tăng theo quy mô.
     accounts = [f"TK{i:03d}" for i in range(1, max(10, n // 5) + 1)]
 
-    # Duyệt range(1, n + 1) theo từng i.
     for i in range(1, n + 1):
         # Xác định mã giao dịch duy nhất.
         tx_id = f"GD{i:05d}"
@@ -86,7 +79,7 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
         # Xác định trạng thái giao dịch.
         status = rng.choices(VALID_STATUSES, weights=[0.85, 0.10, 0.05])[0]
 
-        # Xác định bank_record phục vụ bước xử lý tiếp theo.
+        # Tạo bản ghi gốc ngân hàng theo schema thống nhất.
         bank_record = {
             "transaction_id": tx_id,
             "account_id": acc_id,
@@ -96,33 +89,21 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
             "status": status,
         }
 
-        # Xác định r phục vụ bước xử lý tiếp theo.
+        # Rút số ngẫu nhiên để chọn nhóm tình huống.
         r = i % 20 if n <= 20 else rng.random()
 
-        # Kiểm tra điều kiện n <= 20 and i in (13, 14) or (n > 20 and 0.65 <= r < 0.73).
         if (n <= 20 and i in (13, 14)) or (n > 20 and 0.65 <= r < 0.73):
-            # Thực hiện bank_rows.append.
             bank_rows.append(bank_record)
-            # Xác định ent_record phục vụ bước xử lý tiếp theo.
             ent_record = bank_record.copy()
-            # Kiểm tra điều kiện i % 2 == 0.
             if i % 2 == 0:
-                # Gán ent_record['amount'] từ max(1000, amount + rng.choice([-1000, -500, 500, 1000])).
                 ent_record["amount"] = max(1000, amount + rng.choice([-1000, -500, 500, 1000]))
-                # Xác định note phục vụ bước xử lý tiếp theo.
                 note = "Lệch tiền trong ngưỡng (<= 1.000đ)"
             else:
-                # Xác định new_dt phục vụ bước xử lý tiếp theo.
                 new_dt = dt + timedelta(minutes=rng.choice([-3, 2, 5]))
-                # Gán ent_record['transaction_date'] từ new_dt.strftime('%Y-%m-%d').
                 ent_record["transaction_date"] = new_dt.strftime("%Y-%m-%d")
-                # Gán ent_record['transaction_time'] từ new_dt.strftime('%H:%M:%S').
                 ent_record["transaction_time"] = new_dt.strftime("%H:%M:%S")
-                # Xác định note phục vụ bước xử lý tiếp theo.
                 note = "Lệch thời gian trong ngưỡng (<= 5 phút)"
-            # Thực hiện enterprise_rows.append.
             enterprise_rows.append(ent_record)
-            # Thực hiện expected_results.append.
             expected_results.append({
                 "bank_id": tx_id,
                 "enterprise_id": tx_id,
@@ -130,40 +111,23 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
                 "note": note,
             })
 
-        # Kiểm tra điều kiện n <= 20 and i in (15, 16) or (n > 20 and 0.73 <= r < 0.81).
         elif (n <= 20 and i in (15, 16)) or (n > 20 and 0.73 <= r < 0.81):
-            # Thực hiện bank_rows.append.
             bank_rows.append(bank_record)
-            # Xác định ent_record phục vụ bước xử lý tiếp theo.
             ent_record = bank_record.copy()
-            # Xác định kind phục vụ bước xử lý tiếp theo.
             kind = i % 3
-            # Kiểm tra điều kiện kind == 0.
             if kind == 0:
-                # Gán ent_record['amount'] từ amount + rng.choice([5000, 10000, 50000]).
                 ent_record["amount"] = amount + rng.choice([5000, 10000, 50000])
-                # Xác định note phục vụ bước xử lý tiếp theo.
                 note = "Lệch số tiền vượt ngưỡng (> 1.000đ)"
-            # Kiểm tra điều kiện kind == 1.
             elif kind == 1:
-                # Xác định new_dt phục vụ bước xử lý tiếp theo.
                 new_dt = dt + timedelta(minutes=rng.randint(15, 120))
-                # Gán ent_record['transaction_date'] từ new_dt.strftime('%Y-%m-%d').
                 ent_record["transaction_date"] = new_dt.strftime("%Y-%m-%d")
-                # Gán ent_record['transaction_time'] từ new_dt.strftime('%H:%M:%S').
                 ent_record["transaction_time"] = new_dt.strftime("%H:%M:%S")
-                # Xác định note phục vụ bước xử lý tiếp theo.
                 note = "Lệch thời gian vượt ngưỡng (> 5 phút)"
             else:
-                # Xác định other_statuses phục vụ bước xử lý tiếp theo.
                 other_statuses = [s for s in VALID_STATUSES if s != status]
-                # Gán ent_record['status'] từ rng.choice(other_statuses).
                 ent_record["status"] = rng.choice(other_statuses)
-                # Xác định note phục vụ bước xử lý tiếp theo.
                 note = f"Lệch trạng thái ({status} vs {ent_record['status']})"
-            # Thực hiện enterprise_rows.append.
             enterprise_rows.append(ent_record)
-            # Thực hiện expected_results.append.
             expected_results.append({
                 "bank_id": tx_id,
                 "enterprise_id": tx_id,
@@ -171,11 +135,8 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
                 "note": note,
             })
 
-        # Kiểm tra điều kiện n <= 20 and i == 17 or (n > 20 and 0.81 <= r < 0.87).
         elif (n <= 20 and i == 17) or (n > 20 and 0.81 <= r < 0.87):
-            # Thực hiện bank_rows.append.
             bank_rows.append(bank_record)
-            # Thực hiện expected_results.append.
             expected_results.append({
                 "bank_id": tx_id,
                 "enterprise_id": "",
@@ -183,15 +144,10 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
                 "note": "Chỉ tồn tại ở nguồn ngân hàng",
             })
 
-        # Kiểm tra điều kiện n <= 20 and i == 18 or (n > 20 and 0.87 <= r < 0.93).
         elif (n <= 20 and i == 18) or (n > 20 and 0.87 <= r < 0.93):
-            # Xác định ent_record phục vụ bước xử lý tiếp theo.
             ent_record = bank_record.copy()
-            # Gán ent_record['transaction_id'] từ f'DN{i:05d}'.
             ent_record["transaction_id"] = f"DN{i:05d}"
-            # Thực hiện enterprise_rows.append.
             enterprise_rows.append(ent_record)
-            # Thực hiện expected_results.append.
             expected_results.append({
                 "bank_id": "",
                 "enterprise_id": ent_record["transaction_id"],
@@ -199,23 +155,14 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
                 "note": "Chỉ tồn tại ở nguồn doanh nghiệp",
             })
 
-        # Kiểm tra điều kiện n <= 20 and i in (19, 20) or (n > 20 and r >= 0.93).
         elif (n <= 20 and i in (19, 20)) or (n > 20 and r >= 0.93):
-            # Thực hiện bank_rows.append.
             bank_rows.append(bank_record)
-            # Xác định ent_record phục vụ bước xử lý tiếp theo.
             ent_record = bank_record.copy()
-            # Gán ent_record['transaction_id'] từ f'DN{i:05d}'.
             ent_record["transaction_id"] = f"DN{i:05d}"
-            # Xác định new_dt phục vụ bước xử lý tiếp theo.
             new_dt = dt + timedelta(minutes=rng.randint(1, 3))
-            # Gán ent_record['transaction_date'] từ new_dt.strftime('%Y-%m-%d').
             ent_record["transaction_date"] = new_dt.strftime("%Y-%m-%d")
-            # Gán ent_record['transaction_time'] từ new_dt.strftime('%H:%M:%S').
             ent_record["transaction_time"] = new_dt.strftime("%H:%M:%S")
-            # Thực hiện enterprise_rows.append.
             enterprise_rows.append(ent_record)
-            # Thực hiện expected_results.append.
             expected_results.append({
                 "bank_id": tx_id,
                 "enterprise_id": ent_record["transaction_id"],
@@ -224,11 +171,8 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
             })
 
         else:
-            # Thực hiện bank_rows.append.
             bank_rows.append(bank_record)
-            # Thực hiện enterprise_rows.append.
             enterprise_rows.append(bank_record.copy())
-            # Thực hiện expected_results.append.
             expected_results.append({
                 "bank_id": tx_id,
                 "enterprise_id": tx_id,
@@ -236,11 +180,9 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
                 "note": "Khớp hoàn toàn 6 trường",
             })
 
-    # Kiểm tra điều kiện include_errors.
     if include_errors:
         # 1. Ca nhiều ứng viên tương đồng (REVIEW_REQUIRED - không tự ghép)
         multi_dt = base_date + timedelta(days=1, hours=2)
-        # Xác định multi_bank phục vụ bước xử lý tiếp theo.
         multi_bank = {
             "transaction_id": f"GD{n + 1:05d}",
             "account_id": "TK999",
@@ -249,13 +191,9 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
             "transaction_time": multi_dt.strftime("%H:%M:%S"),
             "status": "SUCCESS",
         }
-        # Thực hiện bank_rows.append.
         bank_rows.append(multi_bank)
-        # Duyệt (1, 2) theo từng k.
         for k in (1, 2):
-            # Xác định dt_cand phục vụ bước xử lý tiếp theo.
             dt_cand = multi_dt + timedelta(minutes=k)
-            # Thực hiện enterprise_rows.append.
             enterprise_rows.append({
                 "transaction_id": f"DN{n + k:05d}",
                 "account_id": "TK999",
@@ -264,7 +202,6 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
                 "transaction_time": dt_cand.strftime("%H:%M:%S"),
                 "status": "SUCCESS",
             })
-        # Thực hiện expected_results.append.
         expected_results.append({
             "bank_id": multi_bank["transaction_id"],
             "enterprise_id": f"DN{n+1:05d} | DN{n+2:05d}",
@@ -274,18 +211,12 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
 
         # 2. Tạo nhóm trùng mã riêng GD_DUP_01 (không ảnh hưởng giao dịch gốc GD00001)
         if bank_rows:
-            # Xác định dup phục vụ bước xử lý tiếp theo.
             dup = bank_rows[0].copy()
-            # Gán dup['transaction_id'] từ 'GD_DUP_01'.
             dup["transaction_id"] = "GD_DUP_01"
-            # Thực hiện bank_rows.append.
             bank_rows.append(dup)
-            # Xác định dup2 phục vụ bước xử lý tiếp theo.
             dup2 = dup.copy()
             dup2["amount"] += 10000
-            # Thực hiện bank_rows.append.
             bank_rows.append(dup2)
-            # Thực hiện expected_results.append.
             expected_results.append({
                 "bank_id": "GD_DUP_01",
                 "enterprise_id": "",
@@ -332,13 +263,9 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
                 "ENTERPRISE: sai kiểu số tiền ('abc'), sai ngày (2026-13-45), sai trạng thái (UNKNOWN)",
             ),
         ]
-        # Duyệt invalid_cases theo từng (inv, source, err_note).
         for inv, source, err_note in invalid_cases:
-            # Kiểm tra điều kiện source == 'BANK'.
             if source == "BANK":
-                # Thực hiện bank_rows.append.
                 bank_rows.append(inv)
-                # Thực hiện expected_results.append.
                 expected_results.append({
                     "bank_id": inv["transaction_id"],
                     "enterprise_id": "",
@@ -346,9 +273,7 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
                     "note": err_note,
                 })
             else:
-                # Thực hiện enterprise_rows.append.
                 enterprise_rows.append(inv)
-                # Thực hiện expected_results.append.
                 expected_results.append({
                     "bank_id": "",
                     "enterprise_id": inv["transaction_id"],
@@ -356,294 +281,355 @@ def generate_data(n: int = 100, seed: int = 42, include_errors: bool = True):
                     "note": err_note,
                 })
 
-    # Thực hiện rng.shuffle.
     rng.shuffle(bank_rows)
-    # Thực hiện rng.shuffle.
     rng.shuffle(enterprise_rows)
-    # Trả kết quả cho nơi gọi hàm.
     return bank_rows, enterprise_rows, expected_results
 
 
 def save_csv(rows: list[dict], filepath: str, fieldnames: list[str] | None = None):
     """Xuất danh sách dict ra tập tin CSV chuẩn UTF-8-SIG."""
-    # Thực hiện os.makedirs.
     os.makedirs(os.path.dirname(filepath) or ".", exist_ok=True)
-    # Kiểm tra điều kiện fieldnames is None.
     if fieldnames is None:
-        # Xác định fieldnames phục vụ bước xử lý tiếp theo.
-        fieldnames = [
-            "transaction_id",
-            "account_id",
-            "amount",
-            "transaction_date",
-            "transaction_time",
-            "status",
-        ]
+        fieldnames = FIELDS  # Sử dụng đúng chuẩn sáu trường giao dịch.
     # Quản lý tài nguyên và tự đóng khi kết thúc.
     with open(filepath, mode="w", newline="", encoding="utf-8-sig") as f:
-        # Xác định writer phục vụ bước xử lý tiếp theo.
         writer = csv.DictWriter(f, fieldnames=fieldnames)
-        # Thực hiện writer.writeheader.
         writer.writeheader()
-        # Thực hiện writer.writerows.
         writer.writerows(rows)
 
 # ==============================================================================
-# MODULE 2: TIỀN XỬ LÝ DỮ LIỆU & ĐỐI SOÁT CHÍNH XÁC (ĐÃ SỬA PHIẾU KT3)
+# MODULE 2: TIỀN XỬ LÝ DỮ LIỆU & ĐỐI SOÁT CHÍNH XÁC
+# Tổng quan luồng xử lý của Module 2:
+#   Bước 1: Đọc file CSV đầu vào thành danh sách các từ điển (load_csv)
+#   Bước 2: Tiền xử lý 2 lượt (preprocess_data) -> chuẩn hóa dữ liệu, tách dòng lỗi (INVALID) và cách ly dòng trùng mã (DUPLICATE)
+#   Bước 3: Lập bảng chỉ mục Dictionary (build_index) -> tra cứu giao dịch theo mã trong O(1) trung bình
+#   Bước 4: Đối soát cấp độ 1 (exact_matching) -> dùng phép giao (&) và phép hiệu (-) của Set để phân loại trong O(n + m)
 # ==============================================================================
-import csv                                                      # Thư viện đọc file CSV
-from datetime import datetime                                   # Thư viện kiểm tra ngày giờ
-
-VALID_STATUSES = ("SUCCESS", "FAILED", "PENDING")               # 3 trạng thái hợp lệ của giao dịch
 
 
-def _lay_chuoi_sach(gia_tri):                                   # Xử lý None như chuỗi rỗng (STT 2)
-    if gia_tri is None:                                         # Nếu thiếu cột hoặc giá trị là None
-        return ""                                               # Trả về chuỗi rỗng, không biến thành "NONE"
-    return str(gia_tri).strip()                                 # Xóa khoảng trắng hai đầu
+# ------------------------------------------------------------------------------
+# HÀM PHỤ 1: Làm sạch chuỗi ký tự, tránh lỗi biến None thành chữ "NONE"
+# ------------------------------------------------------------------------------
+def _lay_chuoi_sach(gia_tri):
+    """Chuẩn hóa chuỗi và giữ giá trị thiếu dưới dạng chuỗi rỗng."""
+    # Kiểm tra trước xem ô dữ liệu có bị trống hoàn toàn (None) do thiếu cột trong file hay không
+    # Nếu không có dòng if này, str(None) sẽ biến thành chuỗi "None" rồi .upper() thành "NONE" -> làm lọt dòng thiếu mã!
+    if gia_tri is None:
+        return ""  # Trả về chuỗi rỗng "" để các bước sau nhận diện đúng là bị thiếu dữ liệu
+    # Ép gia_tri sang kiểu chuỗi (str), sau đó .strip() cắt bỏ toàn bộ khoảng trắng thừa ở đầu và cuối (VD: " gd001 " -> "gd001")
+    return str(gia_tri).strip()
 
 
-def _chuyen_so_tien_nguyen_duong(raw_amount):                   # Chỉ bỏ dấu phẩy hàng nghìn đúng chuẩn (STT 3, 13)
-    if raw_amount is None or isinstance(raw_amount, bool):      # Loại None và kiểu True/False
-        # Trả kết quả cho nơi gọi hàm.
-        return None
-    if isinstance(raw_amount, int):                             # Nếu đã là số nguyên int
-        return raw_amount if raw_amount > 0 else None           # Hợp lệ khi > 0
+# ------------------------------------------------------------------------------
+# HÀM PHỤ 2: Kiểm tra và chuyển số tiền thô sang số nguyên dương (int)
+# Quy tắc: chỉ nhận số nguyên dương (> 0); nếu có dấu phẩy thì phải đúng chuẩn hàng nghìn (VD: "500,000"), loại "1,5", "-50000", "abc", "100²"
+# ------------------------------------------------------------------------------
+def _chuyen_so_tien_nguyen_duong(raw_amount):
+    """Trả số tiền nguyên dương hoặc None nếu không hợp lệ."""
+    # Loại ngay nếu thiếu dữ liệu (None) hoặc mang kiểu đúng/sai (bool: True/False)
+    # Cần chặn riêng bool vì trong Python, True == 1 và False == 0 nên isinstance(True, int) trả về True; không chặn sẽ nhận nhầm True là 1 đồng
+    if raw_amount is None or isinstance(raw_amount, bool):
+        return None  # Trả về None để báo cho hàm preprocess_data biết ô số tiền này bị lỗi
 
-    chuoi = str(raw_amount).strip()                             # Chuyển sang chuỗi và bỏ khoảng trắng
-    if chuoi == "":                                             # Rỗng -> không hợp lệ
-        # Trả kết quả cho nơi gọi hàm.
-        return None
+    # Nếu đầu vào đã là số nguyên int sẵn (ví dụ đọc từ danh sách mẫu: 200000) thì kiểm tra luôn > 0
+    if isinstance(raw_amount, int):
+        # Toán tử điều kiện 1 dòng: nếu lớn hơn 0 thì giữ nguyên số tiền, ngược lại (<= 0 như 0 hay -50000) thì trả về None
+        return raw_amount if raw_amount > 0 else None
 
-    if "," in chuoi:                                            # Nếu có dấu phẩy: chỉ chấp nhận chuẩn hàng nghìn (VD: 500,000)
-        nhom = chuoi.split(",")                                 # Tách theo dấu phẩy
-        # Kiểm tra điều kiện not (nhom[0].isascii() and nhom[0].isdigit()) or len(nhom[0]) < 1 or len(nhom[0]) > 3.
+    # Nếu không phải int sẵn (thường là chuỗi đọc từ file CSV), ép sang chuỗi và xóa khoảng trắng thừa hai đầu
+    chuoi = str(raw_amount).strip()
+    if chuoi == "":  # Nếu chuỗi rỗng (ô tiền bỏ trống) thì không thể chuyển thành số
+        return None  # Trả về None báo lỗi số tiền
+
+    # Trường hợp chuỗi có chứa dấu phẩy ",": kiểm tra xem có đúng định dạng phân cách hàng nghìn hay không (VD: "1,250,000")
+    if "," in chuoi:
+        nhom = chuoi.split(",")  # Cắt chuỗi tại mỗi dấu phẩy thành một list các nhóm nhỏ (VD: "500,000" -> ["500", "000"])
+
+        # Kiểm tra nhóm đầu tiên nhom[0] (nhóm trước dấu phẩy đầu tiên):
+        # - isascii() và isdigit(): bắt buộc chỉ gồm chữ số 0-9 chuẩn (chặn các ký tự mũ Unicode như "²")
+        # - len(nhom[0]) phải từ 1 đến 3 chữ số (hợp lệ: "5", "50", "500"; sai: "", "1234")
         if not (nhom[0].isascii() and nhom[0].isdigit()) or len(nhom[0]) < 1 or len(nhom[0]) > 3:
-            return None                                         # Nhóm đầu phải từ 1 đến 3 chữ số ASCII (0-9)
-        for phan in nhom[1:]:                                   # Mỗi nhóm sau dấu phẩy phải có đúng 3 chữ số ASCII
-            if not (phan.isascii() and phan.isdigit()) or len(phan) != 3:  # Loại "1,5" hoặc ký tự mũ "²"
-                # Trả kết quả cho nơi gọi hàm.
-                return None
-        chuoi = "".join(nhom)                                   # Ghép lại thành chuỗi chữ số sạch
+            return None  # Nhóm đầu sai quy tắc hàng nghìn -> loại ngay
 
-    if not (chuoi.isascii() and chuoi.isdigit()):               # Chỉ nhận chữ số 0-9 chuẩn (loại âm, chữ, thập phân, "²")
-        # Trả kết quả cho nơi gọi hàm.
-        return None
+        # Duyệt qua từng nhóm đứng sau dấu phẩy đầu tiên (nhom[1:] là lát cắt list bỏ qua phần tử đầu tiên)
+        for phan in nhom[1:]:
+            # Mọi nhóm phía sau dấu phẩy bắt buộc phải có ĐÚNG 3 chữ số ASCII 0-9 (để loại trường hợp thập phân kiểu Việt Nam như "1,5")
+            if not (phan.isascii() and phan.isdigit()) or len(phan) != 3:
+                return None  # Sai độ dài 3 chữ số hoặc chứa ký tự lạ -> loại ngay
+
+        # Khi mọi nhóm đều đạt chuẩn hàng nghìn, dùng "".join(nhom) ghép liền các nhóm lại thành 1 chuỗi không dấu phẩy ("500000")
+        chuoi = "".join(nhom)
+
+    # Kiểm tra lại toàn bộ chuỗi cuối cùng: chỉ cho phép chữ số ASCII 0-9 (tự động loại dấu trừ "-", dấu chấm ".", chữ "abc", ký tự mũ "²")
+    if not (chuoi.isascii() and chuoi.isdigit()):
+        return None  # Chứa ký tự không phải chữ số 0-9 -> không hợp lệ
+
+    # Dùng khối try / except để ép kiểu sang số nguyên int an toàn, tránh trường hợp lỗi bất ngờ làm sập chương trình
     try:
-        so_tien = int(chuoi)                                    # Ép sang số nguyên int an toàn
+        so_tien = int(chuoi)  # Chuyển chuỗi chữ số sạch (VD: "500000") thành kiểu số nguyên int (500000) để cộng trừ tính toán
     except ValueError:
-        # Trả kết quả cho nơi gọi hàm.
-        return None
-    return so_tien if so_tien > 0 else None                     # Chỉ nhận số tiền nguyên dương
+        return None  # Nếu không thể ép sang int thì trả về None
 
-def load_csv(filepath):                                         # Đọc file CSV thành list[dict] — O(n)
-    rows = []                                                   # Tạo list rỗng chứa dữ liệu đọc vào
-    with open(filepath, "r", encoding="utf-8-sig") as f:        # Mở file CSV (utf-8-sig hỗ trợ tiếng Việt)
-        reader = csv.DictReader(f)                              # Ánh xạ tên cột thành khóa dictionary
-        for row in reader:                                      # Duyệt từng dòng trong file
-            rows.append(dict(row))                              # Thêm vào danh sách rows
-    return rows                                                 # Trả về danh sách giao dịch thô
+    # Kiểm tra lần cuối: giao dịch hợp lệ phải có số tiền lớn hơn 0 (loại trường hợp "0" hoặc "000")
+    return so_tien if so_tien > 0 else None
 
 
-def preprocess_data(rows, source_name="UNKNOWN"):               # Tiền xử lý 2 lượt — O(n) TB, O(n) bộ nhớ
-    tam_hop_le = []                                             # Lưu dòng hợp lệ sau lượt 1
-    invalids = []                                               # Lưu riêng các dòng lỗi (INVALID)
-    dem_ma = {}                                                 # Đếm số lần xuất hiện của mỗi mã GD
+# ------------------------------------------------------------------------------
+# HÀM 1: Đọc dữ liệu từ file CSV vào chương trình — Độ phức tạp O(n)
+# ------------------------------------------------------------------------------
+def load_csv(filepath):
+    """Đọc CSV giao dịch đúng sáu cột; giữ giá trị thô để tiền xử lý."""
+    rows = []  # Khởi tạo list rỗng để chứa từng bản ghi giao dịch (mỗi phần tử trong list sẽ là 1 dictionary)
 
-    # --- LƯỢT 1: Chuẩn hóa và tách dòng lỗi (INVALID) ---
-    for row in rows:                                            # Duyệt từng dòng — O(n)
-        loi = []                                                # Danh sách lỗi của dòng hiện tại
+    # Câu lệnh with open(...) giúp mở file và TỰ ĐỘNG đóng file sau khi đọc xong, tránh rò rỉ bộ nhớ
+    # "r" là chế độ chỉ đọc (read); encoding="utf-8-sig" giúp đọc đúng tiếng Việt và tự bỏ ký tự ẩn BOM do Excel tạo ra
+    with open(filepath, "r", encoding="utf-8-sig") as f:
+        # csv.DictReader tự động lấy dòng đầu tiên của file CSV làm tên khóa (key) cho từng dòng dữ liệu phía dưới
+        reader = csv.DictReader(f)
+        # Từ chối tệp thiếu/thừa/trùng cột; thứ tự cột có thể khác.
+        headers = reader.fieldnames or []
+        if len(headers) != len(FIELDS) or set(headers) != set(FIELDS):
+            raise ValueError("CSV đầu vào phải có đủ và đúng 6 cột giao dịch.")
+        for row in reader:  # Duyệt tuần tự từ dòng đầu đến dòng cuối của file CSV — chạy n lần -> O(n)
+            rows.append(dict(row))  # Ép mỗi dòng thành dict chuẩn của Python rồi thêm vào cuối danh sách rows
+    return rows  # Trả về danh sách chứa toàn bộ bản ghi thô (list[dict])
 
-        tx_id = _lay_chuoi_sach(row.get("transaction_id")).upper()  # Lấy mã GD, xử lý None như rỗng
-        if tx_id == "":                                         # Nếu thiếu mã giao dịch
-            # Thực hiện loi.append.
-            loi.append("Thiếu mã giao dịch")
 
-        acc_id = _lay_chuoi_sach(row.get("account_id")).upper() # Lấy mã tài khoản, xử lý None như rỗng
-        if acc_id == "":                                        # Nếu thiếu mã tài khoản
-            # Thực hiện loi.append.
-            loi.append("Thiếu mã tài khoản")
+# ------------------------------------------------------------------------------
+# HÀM 2: Tiền xử lý dữ liệu theo cơ chế 2 LƯỢT — Độ phức tạp O(n) trung bình, bộ nhớ O(n)
+#   - Lượt 1: Chuẩn hóa 6 trường, kiểm tra định dạng; dòng lỗi -> tách vào invalids; dòng sạch -> lưu tạm và đếm tần suất mã
+#   - Lượt 2: Kiểm tra tần suất mã; mã nào xuất hiện > 1 lần -> cách ly TOÀN BỘ sang duplicates; mã duy nhất -> đưa vào valid
+# ------------------------------------------------------------------------------
+def preprocess_data(rows, source_name="UNKNOWN"):
+    """Chuẩn hóa hai lượt: loại dòng lỗi trước, sau đó cách ly các dòng hợp lệ trùng mã."""
+    tam_hop_le = []  # List tạm lưu các bản ghi đã sạch ở Lượt 1 (chưa lọc trùng mã)
+    invalids = []  # List lưu riêng các bản ghi lỗi định dạng (nhãn INVALID) để báo cáo, không đưa vào đối soát
+    dem_ma = {}  # Dictionary đếm số lần xuất hiện của từng mã giao dịch (khóa: transaction_id -> giá trị: số lần xuất hiện)
 
-        amount = _chuyen_so_tien_nguyen_duong(row.get("amount"))# Kiểm tra số tiền nguyên dương đúng chuẩn
-        if amount is None:                                      # Nếu sai định dạng / âm / "1,5" / chữ / "²"
-            # Thực hiện loi.append.
-            loi.append("Số tiền không hợp lệ")
+    # ===== LƯỢT 1: Chuẩn hóa dữ liệu, lọc dòng lỗi (INVALID) và đếm số lần xuất hiện của mỗi mã =====
+    for row in rows:  # Duyệt lần lượt từng dòng bản ghi thô trong danh sách đầu vào — O(n)
+        loi = []  # Tạo list rỗng chứa các lý do lỗi của riêng dòng hiện tại (1 dòng có thể mắc nhiều lỗi cùng lúc)
 
-        tx_date = _lay_chuoi_sach(row.get("transaction_date"))  # Lấy chuỗi ngày
-        tx_time = _lay_chuoi_sach(row.get("transaction_time"))  # Lấy chuỗi giờ
-        dung_khuon_ngay = (                                     # Kiểm tra đúng khuôn YYYY-MM-DD (STT 18)
+        # 1. Xử lý mã giao dịch (transaction_id): lấy giá trị theo khóa (dùng .get để không lỗi nếu thiếu cột), làm sạch và viết HOA
+        tx_id = _lay_chuoi_sach(row.get("transaction_id")).upper()
+        if tx_id == "":  # Nếu mã giao dịch bị rỗng hoặc thiếu
+            loi.append("Thiếu mã giao dịch")  # Thêm thông báo lỗi vào danh sách loi
+
+        # 2. Xử lý mã tài khoản (account_id): tương tự mã giao dịch, cắt khoảng trắng và đổi sang chữ IN HOA
+        acc_id = _lay_chuoi_sach(row.get("account_id")).upper()
+        if acc_id == "":  # Nếu thiếu mã tài khoản
+            loi.append("Thiếu mã tài khoản")  # Thêm thông báo lỗi vào danh sách loi
+
+        # 3. Xử lý số tiền (amount): gọi hàm phụ để kiểm tra và chuyển sang số nguyên dương int
+        amount = _chuyen_so_tien_nguyen_duong(row.get("amount"))
+        if amount is None:  # Nếu hàm phụ trả về None nghĩa là số tiền sai định dạng, âm, bằng 0 hoặc chứa chữ
+            loi.append("Số tiền không hợp lệ")  # Ghi nhận lỗi số tiền
+
+        # 4. Xử lý ngày (transaction_date) và giờ (transaction_time): cắt khoảng trắng thừa hai đầu trước khi kiểm tra khuôn
+        tx_date = _lay_chuoi_sach(row.get("transaction_date"))
+        tx_time = _lay_chuoi_sach(row.get("transaction_time"))
+
+        # Kiểm tra khuôn NGÀY chuẩn YYYY-MM-DD (VD: "2026-11-28"):
+        # - Phải dài đúng 10 ký tự; vị trí chỉ số 4 và 7 (đếm từ 0) phải là dấu gạch ngang "-"
+        # - Cắt lấy 3 cụm năm ([:4]), tháng ([5:7]), ngày ([8:]) ghép lại: tất cả phải là chữ số ASCII 0-9
+        dung_khuon_ngay = (
             len(tx_date) == 10
             and tx_date[4] == "-" and tx_date[7] == "-"
             and (tx_date[:4] + tx_date[5:7] + tx_date[8:]).isascii()
             and (tx_date[:4] + tx_date[5:7] + tx_date[8:]).isdigit()
         )
-        dung_khuon_gio = (                                      # Kiểm tra đúng khuôn HH:MM:SS (STT 18)
+
+        # Kiểm tra khuôn GIỜ chuẩn HH:MM:SS (VD: "09:05:00"):
+        # - Phải dài đúng 8 ký tự (loại giờ 1 chữ số như "9:05:00"); vị trí chỉ số 2 và 5 phải là dấu hai chấm ":"
+        # - Cắt lấy 3 cụm giờ ([:2]), phút ([3:5]), giây ([6:]) ghép lại: tất cả phải là chữ số ASCII 0-9
+        dung_khuon_gio = (
             len(tx_time) == 8
             and tx_time[2] == ":" and tx_time[5] == ":"
             and (tx_time[:2] + tx_time[3:5] + tx_time[6:]).isascii()
             and (tx_time[:2] + tx_time[3:5] + tx_time[6:]).isdigit()
         )
-        if not dung_khuon_ngay or not dung_khuon_gio:           # VD: "05/12/2026" hay "9:05:00" -> báo đúng lỗi sai định dạng
-            # Thực hiện loi.append.
-            loi.append("Ngày/giờ sai định dạng YYYY-MM-DD HH:MM:SS")
-        else:
-            try:                                                # Kiểm tra ngày giờ có tồn tại thực tế không (VD: 2026-02-30)
-                # Thực hiện datetime.strptime.
+
+        # Phân tách rõ 2 loại lỗi ngày/giờ để thông báo cụ thể cho người dùng:
+        if not dung_khuon_ngay or not dung_khuon_gio:  # Nếu sai cấu trúc ký tự (VD: "05/12/2026" hoặc "9:05:00")
+            loi.append("Ngày/giờ sai định dạng YYYY-MM-DD HH:MM:SS")  # Ghi rõ lỗi sai khuôn định dạng
+        else:  # Nếu đã đúng khuôn ký tự, dùng datetime.strptime kiểm tra ngày/giờ có tồn tại thực tế trên lịch không
+            try:
+                # Ghép ngày + dấu cách + giờ rồi ép sang kiểu datetime; nếu là ngày ảo (VD: "2026-02-30" hay tháng 13) Python sẽ báo ValueError
                 datetime.strptime(tx_date + " " + tx_time, "%Y-%m-%d %H:%M:%S")
             except ValueError:
-                # Thực hiện loi.append.
-                loi.append("Ngày hoặc giờ không tồn tại")
+                loi.append("Ngày hoặc giờ không tồn tại")  # Bắt lỗi ValueError và ghi nhận đúng nguyên nhân ngày/giờ không tồn tại
 
-        status = _lay_chuoi_sach(row.get("status")).upper()     # Lấy trạng thái viết hoa
-        if status not in VALID_STATUSES:                        # Phải thuộc SUCCESS / FAILED / PENDING
-            # Thực hiện loi.append.
-            loi.append("Trạng thái không hợp lệ")
+        # 5. Xử lý trạng thái giao dịch (status): làm sạch chuỗi, viết hoa rồi kiểm tra xem có nằm trong bộ 3 trạng thái hợp lệ không
+        status = _lay_chuoi_sach(row.get("status")).upper()
+        if status not in VALID_STATUSES:  # Toán tử "not in" kiểm tra status có khác ("SUCCESS", "FAILED", "PENDING") hay không
+            loi.append("Trạng thái không hợp lệ")  # Nếu là trạng thái lạ (VD: "UNKNOWN") thì ghi nhận lỗi
 
-        if len(loi) > 0:                                        # Nếu có lỗi -> đưa sang invalids
-            # Thực hiện invalids.append.
-            invalids.append({
-                "source": source_name,
-                "transaction_id": tx_id if tx_id != "" else None,
-                "result_status": "INVALID",
-                "reason": "; ".join(loi),
-                "raw_row": dict(row),
+        # Kiểm tra tổng hợp: nếu danh sách loi có ít nhất 1 phần tử (len(loi) > 0) nghĩa là dòng này bị lỗi
+        if len(loi) > 0:
+            invalids.append({  # Đóng gói thành 1 dict lưu thông tin truy vết rồi thêm vào danh sách invalids
+                "source": source_name,  # Ghi rõ dòng lỗi đến từ nguồn nào (BANK hoặc ENTERPRISE)
+                "transaction_id": tx_id if tx_id != "" else None,  # Lưu mã giao dịch nếu có; nếu thiếu mã thì để None
+                "result_status": "INVALID",  # Gắn nhãn trạng thái là INVALID theo quy chuẩn nhóm
+                "reason": "; ".join(loi),  # Dùng "; ".join() nối tất cả lý do trong list loi thành 1 chuỗi dễ đọc
+                "raw_row": dict(row),  # Lưu bản sao dữ liệu gốc ban đầu để kế toán có thể đối chiếu lại
             })
-            continue                                            # Bỏ qua dòng lỗi
+            # Câu lệnh continue bỏ qua các dòng code bên dưới của vòng lặp hiện tại để nhảy sang dòng tiếp theo ngay lập tức
+            # Nhờ vậy dòng lỗi KHÔNG bị đưa vào tam_hop_le và KHÔNG làm sai lệch bộ đếm dem_ma
+            continue
 
-        ban_ghi_sach = {                                        # Bản ghi sạch chuẩn 6 trường
-            "transaction_id": tx_id,
-            "account_id": acc_id,
-            "amount": amount,
-            "transaction_date": tx_date,
-            "transaction_time": tx_time,
-            "status": status,
+        # Nếu vượt qua hết các bước kiểm tra trên, tạo một dict bản ghi sạch MỚI với đủ 6 trường chuẩn
+        # Tạo dict mới giúp không làm thay đổi (mutate) dữ liệu gốc truyền vào hàm
+        ban_ghi_sach = {
+            "transaction_id": tx_id,  # Mã giao dịch đã chuẩn hóa (viết hoa, không khoảng trắng thừa)
+            "account_id": acc_id,  # Mã tài khoản đã chuẩn hóa
+            "amount": amount,  # Số tiền đã chuyển thành số nguyên dương int
+            "transaction_date": tx_date,  # Ngày giao dịch đúng chuẩn YYYY-MM-DD
+            "transaction_time": tx_time,  # Giờ giao dịch đúng chuẩn HH:MM:SS
+            "status": status,  # Trạng thái giao dịch đúng chuẩn IN HOA
         }
-        tam_hop_le.append(ban_ghi_sach)                         # Thêm vào danh sách tạm
-        if tx_id in dem_ma:                                     # Đếm tần suất mã giao dịch
-            # Gán dem_ma[tx_id] từ dem_ma[tx_id] + 1.
-            dem_ma[tx_id] = dem_ma[tx_id] + 1
-        else:
-            # Gán dem_ma[tx_id] từ 1.
-            dem_ma[tx_id] = 1
+        tam_hop_le.append(ban_ghi_sach)  # Lưu tạm bản ghi sạch vào list để chờ kiểm tra trùng mã ở Lượt 2
 
-    # --- LƯỢT 2: Cách ly toàn bộ dòng trùng mã (DUPLICATE) theo quy định nhóm ---
-    valid = []                                                  # Danh sách hợp lệ duy nhất
-    duplicates = []                                             # Danh sách cách ly cả 2 dòng trùng mã
+        # Cập nhật bộ đếm tần suất trong Dictionary dem_ma (tra cứu và gán đều tốn O(1) trung bình)
+        if tx_id in dem_ma:  # Nếu mã giao dịch này đã xuất hiện trước đó trong cùng nguồn
+            dem_ma[tx_id] = dem_ma[tx_id] + 1  # Cộng thêm 1 vào số lần xuất hiện
+        else:  # Nếu đây là lần đầu tiên gặp mã này
+            dem_ma[tx_id] = 1  # Gán số lần xuất hiện ban đầu là 1
 
-    for rec in tam_hop_le:                                      # Duyệt lại danh sách tạm — O(n)
-        tx_id = rec["transaction_id"]                           # Lấy mã giao dịch
-        if dem_ma[tx_id] > 1:                                   # Nếu trùng mã trong cùng nguồn
-            # Thực hiện duplicates.append.
-            duplicates.append({
-                "source": source_name,
-                "transaction_id": tx_id,
-                "result_status": "DUPLICATE",
-                "reason": "Trùng mã giao dịch trong cùng nguồn",
-                "record": rec,
+    # ===== LƯỢT 2: Cách ly toàn bộ bản ghi trùng mã (DUPLICATE) để không bị ghi đè khi lập chỉ mục =====
+    valid = []  # Danh sách chính thức chứa các giao dịch hợp lệ và có mã duy nhất (bàn giao cho bước đối soát)
+    duplicates = []  # Danh sách cách ly các dòng trùng mã (cách ly CẢ 2 dòng thay vì giữ 1 xóa 1 để tránh sai số liệu tài chính)
+
+    for rec in tam_hop_le:  # Duyệt lại từng bản ghi sạch đã gom ở Lượt 1 — O(n)
+        tx_id = rec["transaction_id"]  # Lấy mã giao dịch của bản ghi đang xét
+        if dem_ma[tx_id] > 1:  # Tra cứu nhanh O(1) trong dem_ma: nếu mã này xuất hiện từ 2 lần trở lên trong cùng nguồn
+            duplicates.append({  # Đóng gói bản ghi bị trùng và đưa vào danh sách cách ly duplicates
+                "source": source_name,  # Nguồn phát sinh trùng mã (BANK hoặc ENTERPRISE)
+                "transaction_id": tx_id,  # Mã giao dịch bị trùng
+                "result_status": "DUPLICATE",  # Gắn nhãn trạng thái là DUPLICATE
+                "reason": "Trùng mã giao dịch trong cùng nguồn",  # Ghi rõ nguyên nhân cách ly
+                "record": rec,  # Lưu kèm toàn bộ nội dung bản ghi sạch để phục vụ kiểm tra thủ công
             })
-        else:
-            valid.append(rec)                                   # Mã duy nhất -> đưa vào valid
+        else:  # Nếu dem_ma[tx_id] == 1 (mã giao dịch là duy nhất trong nguồn)
+            valid.append(rec)  # Đưa bản ghi vào danh sách hợp lệ valid
 
-    # Trả kết quả cho nơi gọi hàm.
+    # Trả về một Dictionary lớn gom đủ 3 nhóm dữ liệu đầu ra và bảng thống kê số lượng (summary)
     return {
-        "valid": valid,
-        "duplicates": duplicates,
-        "invalids": invalids,
-        "summary": {
-            "source": source_name,
-            "total_raw": len(rows),
-            "valid_count": len(valid),
-            "duplicate_count": len(duplicates),
-            "invalid_count": len(invalids),
+        "valid": valid,  # Các giao dịch sạch, duy nhất -> dùng làm đầu vào cho hàm exact_matching()
+        "duplicates": duplicates,  # Các giao dịch bị cách ly do trùng mã trong cùng nguồn
+        "invalids": invalids,  # Các giao dịch bị loại do thiếu hoặc sai định dạng
+        "summary": {  # Bảng thống kê nhanh số lượng bản ghi ở từng nhóm
+            "source": source_name,  # Tên nguồn dữ liệu vừa tiền xử lý
+            "total_raw": len(rows),  # Tổng số dòng đọc vào ban đầu (len() đếm số phần tử của list)
+            "valid_count": len(valid),  # Tổng số dòng hợp lệ duy nhất
+            "duplicate_count": len(duplicates),  # Tổng số dòng bị cách ly do trùng mã
+            "invalid_count": len(invalids),  # Tổng số dòng bị loại do lỗi định dạng
         },
     }
 
 
-def build_index(valid_rows):                                    # Lập chỉ mục Dictionary — O(n)
-    chi_muc = {}                                                # Tạo dictionary rỗng
-    for row in valid_rows:                                      # Duyệt từng giao dịch hợp lệ
-        chi_muc[row["transaction_id"]] = row                    # Ánh xạ mã giao dịch -> bản ghi (tra cứu O(1) TB)
-    # Trả kết quả cho nơi gọi hàm.
-    return chi_muc
+# ------------------------------------------------------------------------------
+# HÀM 3: Lập bảng chỉ mục Dictionary theo mã giao dịch — Độ phức tạp O(n)
+# Mục đích: Đổi cách lưu từ List (tìm kiếm tốn O(n)) sang Dictionary (bảng băm, tra cứu chỉ tốn O(1) trung bình)
+# ------------------------------------------------------------------------------
+def build_index(valid_rows):
+    """Lập chỉ mục mã giao dịch từ các bản ghi hợp lệ, duy nhất."""
+    chi_muc = {}  # Khởi tạo Dictionary rỗng để làm bảng chỉ mục (cấu trúc cặp khóa -> giá trị)
+    for row in valid_rows:  # Duyệt tuần tự từng giao dịch hợp lệ trong danh sách — O(n)
+        # Đặt khóa (key) là mã giao dịch và giá trị (value) là toàn bộ bản ghi đó
+        # Vì bước tiền xử lý đã cách ly hết DUPLICATE nên chắc chắn không bị trùng khóa hay ghi đè dữ liệu
+        chi_muc[row["transaction_id"]] = row
+    return chi_muc  # Trả về bảng chỉ mục hoàn chỉnh
 
 
-def exact_matching(bank_valid, enterprise_valid):               # Đối soát cấp độ 1 — THUẦN O(n + m) TB (STT 4, 5)
-    bank_index = build_index(bank_valid)                        # Lập chỉ mục nguồn ngân hàng — O(n)
-    enterprise_index = build_index(enterprise_valid)            # Lập chỉ mục nguồn doanh nghiệp — O(m)
+# ------------------------------------------------------------------------------
+# HÀM 4: Đối soát cấp độ 1 (Exact Matching) bằng Dictionary + Set — Độ phức tạp thuần O(n + m) trung bình
+#   Bước 1: Lập chỉ mục Dictionary cho cả 2 nguồn (bank_index, enterprise_index)
+#   Bước 2: Chuyển tập khóa thành Set và dùng phép giao (&), phép hiệu (-) để phân loại mã trong 1 lượt
+#   Bước 3: Với mã chung -> so sánh đủ 5 trường còn lại để tách matched và mismatched
+#   Bước 4: Với mã chỉ có 1 bên -> gom vào bank_only và enterprise_only để bàn giao cho Module 3
+# ------------------------------------------------------------------------------
+def exact_matching(bank_valid, enterprise_valid):
+    """Chia kết quả thành cặp khớp, cặp lệch và hai tập giao dịch chỉ có một nguồn."""
+    # Bước 1: Lập chỉ mục Dictionary cho 2 nguồn để về sau lấy bản ghi theo mã chỉ tốn O(1) thay vì quét vòng lặp lồng nhau O(n * m)
+    bank_index = build_index(bank_valid)  # Lập chỉ mục cho n giao dịch ngân hàng — O(n)
+    enterprise_index = build_index(enterprise_valid)  # Lập chỉ mục cho m giao dịch doanh nghiệp — O(m)
 
-    bank_ids = set(bank_index.keys())                           # Tập mã ngân hàng — O(n)
-    enterprise_ids = set(enterprise_index.keys())               # Tập mã doanh nghiệp — O(m)
+    # Bước 2: Trích xuất toàn bộ khóa (mã giao dịch) và chuyển thành cấu trúc Set (tập hợp không trùng, hỗ trợ phép toán tập hợp cực nhanh)
+    bank_ids = set(bank_index.keys())  # Tập hợp mã giao dịch của ngân hàng — O(n)
+    enterprise_ids = set(enterprise_index.keys())  # Tập hợp mã giao dịch của doanh nghiệp — O(m)
 
-    common_ids = bank_ids & enterprise_ids                      # Phép giao Set: mã chung — O(min(n, m)) TB
-    only_bank_ids = bank_ids - enterprise_ids                   # Phép hiệu Set: chỉ có ở ngân hàng — O(n) TB
-    only_enterprise_ids = enterprise_ids - bank_ids             # Phép hiệu Set: chỉ có ở doanh nghiệp — O(m) TB
+    # Dùng trực tiếp 3 phép toán tập hợp (Set) chuẩn trong Python:
+    common_ids = bank_ids & enterprise_ids  # Phép giao (&): giữ các mã có mặt ở CẢ HAI nguồn — O(min(n, m)) trung bình
+    only_bank_ids = bank_ids - enterprise_ids  # Phép hiệu (-): giữ các mã CHỈ CÓ ở ngân hàng, không có ở doanh nghiệp — O(n) trung bình
+    only_enterprise_ids = enterprise_ids - bank_ids  # Phép hiệu (-): giữ các mã CHỈ CÓ ở doanh nghiệp, không có ở ngân hàng — O(m) trung bình
 
-    matched = []                                                # Cặp khớp hoàn toàn 6 trường (MATCHED)
-    mismatched = []                                             # Cặp cùng mã có sai lệch (chuyển khâu đối soát nâng cao xét ngưỡng)
-    bank_only = []                                              # Chỉ có ở ngân hàng (chuyển khâu đối soát nâng cao xét khác mã)
-    enterprise_only = []                                        # Chỉ có ở doanh nghiệp (chuyển khâu đối soát nâng cao xét khác mã)
+    # Khởi tạo 4 list rỗng tương ứng với 4 nhóm kết quả chuẩn của bước đối soát cấp độ 1
+    matched = []  # Chứa cặp giao dịch cùng mã và khớp tuyệt đối cả 6 trường (xong ở cấp độ 1)
+    mismatched = []  # Chứa cặp cùng mã nhưng có ít nhất 1 trường bị lệch (bàn giao Module 3 kiểm tra ngưỡng Tolerance)
+    bank_only = []  # Chứa giao dịch chỉ có ở ngân hàng (bàn giao Module 3 tìm ứng viên khác mã bằng Smart Matching)
+    enterprise_only = []  # Chứa giao dịch chỉ có ở doanh nghiệp (bàn giao Module 3 tìm ứng viên khác mã bằng Smart Matching)
 
-    for tx_id in common_ids:                                    # Không dùng sorted() để giữ đúng O(n + m)
-        b = bank_index[tx_id]                                   # Tra cứu O(1) TB phía ngân hàng
-        e = enterprise_index[tx_id]                             # Tra cứu O(1) TB phía doanh nghiệp
+    # Bước 3: Duyệt qua từng mã chung để so sánh chi tiết các trường dữ liệu
+    # Lưu ý: duyệt thẳng trên Set common_ids, KHÔNG bọc sorted(common_ids) vì sắp xếp tốn O(n log n) sẽ phá vỡ độ phức tạp O(n + m)
+    for tx_id in common_ids:
+        b = bank_index[tx_id]  # Tra cứu nhanh bản ghi phía ngân hàng trong O(1) trung bình nhờ bảng chỉ mục
+        e = enterprise_index[tx_id]  # Tra cứu nhanh bản ghi phía doanh nghiệp trong O(1) trung bình nhờ bảng chỉ mục
 
-        khop_hoan_toan = (                                      # Kiểm tra khớp đủ 6 trường
-            b["amount"] == e["amount"]
-            and b["transaction_date"] == e["transaction_date"]
-            and b["transaction_time"] == e["transaction_time"]
-            and b["status"] == e["status"]
-            and b["account_id"] == e["account_id"]
+        # So sánh đồng thời 5 trường còn lại (trường transaction_id đã chắc chắn giống nhau nhờ phép giao Set ở trên)
+        # Biến khop_hoan_toan mang giá trị True khi và chỉ khi CẢ 5 phép so sánh "==" đều đúng
+        khop_hoan_toan = (
+            b["amount"] == e["amount"]  # So sánh số tiền (đều là kiểu int)
+            and b["transaction_date"] == e["transaction_date"]  # So sánh ngày giao dịch (YYYY-MM-DD)
+            and b["transaction_time"] == e["transaction_time"]  # So sánh giờ giao dịch (HH:MM:SS)
+            and b["status"] == e["status"]  # So sánh trạng thái giao dịch (SUCCESS/FAILED/PENDING)
+            and b["account_id"] == e["account_id"]  # So sánh mã tài khoản
         )
-        # Kiểm tra điều kiện khop_hoan_toan.
-        if khop_hoan_toan:
-            matched.append({"bank": b, "enterprise": e})        # Lưu cặp khớp
-        else:
-            mismatched.append({"bank": b, "enterprise": e})     # Lưu cặp lệch bàn giao khâu đối soát nâng cao
 
-    for tx_id in only_bank_ids:                                 # Ghi nhận giao dịch chỉ có ở ngân hàng
-        # Thực hiện bank_only.append.
-        bank_only.append(bank_index[tx_id])
+        if khop_hoan_toan:  # Nếu cả 6/6 trường trùng khớp tuyệt đối
+            matched.append({"bank": b, "enterprise": e})  # Lưu thành 1 cặp dict {"bank": ..., "enterprise": ...} vào nhóm matched
+        else:  # Nếu cùng mã nhưng lệch ít nhất 1 trong 5 trường trên
+            mismatched.append({"bank": b, "enterprise": e})  # Đưa cặp lệch vào nhóm mismatched để Module 3 xử lý tiếp
 
-    for tx_id in only_enterprise_ids:                           # Ghi nhận giao dịch chỉ có ở doanh nghiệp
-        # Thực hiện enterprise_only.append.
-        enterprise_only.append(enterprise_index[tx_id])
+    # Bước 4: Gom các giao dịch đơn lẻ chỉ xuất hiện ở 1 phía vào danh sách tương ứng
+    for tx_id in only_bank_ids:  # Duyệt từng mã chỉ có ở ngân hàng
+        bank_only.append(bank_index[tx_id])  # Tra cứu bản ghi từ bank_index rồi thêm vào bank_only
 
-    return {                                                    # Chỉ trả 4 khóa bàn giao chuẩn + thống kê (không tạo flat_results tránh trùng khâu đối soát nâng cao)
-        "matched": matched,
-        "mismatched": mismatched,
-        "bank_only": bank_only,
-        "enterprise_only": enterprise_only,
-        "set_stats": {
-            "common": len(common_ids),
-            "matched": len(matched),
-            "mismatched": len(mismatched),
-            "only_bank": len(only_bank_ids),
-            "only_enterprise": len(only_enterprise_ids),
+    for tx_id in only_enterprise_ids:  # Duyệt từng mã chỉ có ở doanh nghiệp
+        enterprise_only.append(enterprise_index[tx_id])  # Tra cứu bản ghi từ enterprise_index rồi thêm vào enterprise_only
+
+    # Trả về từ điển gồm đúng 4 khóa bàn giao chuẩn cho Module 3 (không tạo flat_results tránh trùng lặp) kèm bảng đếm set_stats
+    return {
+        "matched": matched,  # Các cặp khớp hoàn toàn
+        "mismatched": mismatched,  # Các cặp cùng mã nhưng có sai lệch
+        "bank_only": bank_only,  # Các giao dịch chỉ có ở ngân hàng
+        "enterprise_only": enterprise_only,  # Các giao dịch chỉ có ở doanh nghiệp
+        "set_stats": {  # Thống kê số lượng từng nhóm để tiện kiểm tra và in báo cáo
+            "common": len(common_ids),  # Tổng số mã chung ở cả 2 nguồn
+            "matched": len(matched),  # Số cặp khớp hoàn toàn 6/6 trường
+            "mismatched": len(mismatched),  # Số cặp cùng mã nhưng có sai lệch
+            "only_bank": len(only_bank_ids),  # Số giao dịch chỉ có ở ngân hàng
+            "only_enterprise": len(only_enterprise_ids),  # Số giao dịch chỉ có ở doanh nghiệp
         },
     }
 
 
-preprocess = preprocess_data                                    # Bí danh tương thích khung Notebook
+# Đặt thêm 2 tên gọi ngắn (bí danh) trỏ tới cùng 2 hàm chính để tương thích với các ô gọi hàm khác trong Notebook tổng
+preprocess = preprocess_data
 exact_match = exact_matching                                    # Bí danh tương thích khung Notebook
 
 
-
-
-
-from datetime import datetime  # Kiểu datetime để ghép ngày + giờ và trừ hai thời điểm
-
 # ------------------------------------------------------------ 0. CẤU HÌNH
-# khâu đối soát nâng cao CHỐT (M3.02, ngày 04/12/2026): 1.000đ và 5 phút, Smart dùng chung ngưỡng với Tolerance.
+# khâu đối soát nâng cao quy ước: 1.000đ và 5 phút, Smart dùng chung ngưỡng với Tolerance.
 # Đổi ngưỡng ở đây hoặc truyền tham số, không phải sửa code bên dưới.
 AMOUNT_TOLERANCE = 1_000          # Ngưỡng lệch tiền (VND); biên "không quá" nên so bằng <=
 TIME_TOLERANCE_MINUTES = 5        # Ngưỡng lệch giờ (phút); biên "không quá" nên so bằng <=
 
-WEIGHTS = {"amount": 40, "account": 30, "time": 20, "status": 10}  # Trọng số F07, tổng 100 điểm
+WEIGHTS = {"amount": 40, "account": 30, "time": 20, "status": 10}  # Trọng số tương đồng, tổng 100 điểm
 MIN_SCORE = 70  # Điểm tối thiểu để thành ứng viên khi dùng Weighted Scoring
 
-# khâu đối soát nâng cao CHỐT (F07): quy tắc chính là bản cơ bản (mode="co_ban"); khi bật Weighted Scoring
+# khâu đối soát nâng cao quy ước: quy tắc chính là bản cơ bản (mode="co_ban"); khi bật Weighted Scoring
 # thì dùng phương án C. GOC, A, B được giữ lại để so sánh và kiểm thử (Bảng PL3.2 trong Word).
-#   GOC: đúng chữ thẻ 7 "đề xuất từ 70", không bắt buộc gì (rủi ro: nhận cặp khác tài khoản)
+#   GOC: quy tắc "đề xuất từ 70", không bắt buộc gì (rủi ro: nhận cặp khác tài khoản)
 #   A: bắt buộc cùng tài khoản, điểm >= 70
 #   B: không bắt buộc gì, điểm >= 80
 #   C: bắt buộc cùng tài khoản VÀ thời gian trong ngưỡng, điểm >= 70 (khuyến nghị)
@@ -651,7 +637,7 @@ PHUONG_AN = {  # Bảng cấu hình 4 phương án chấm điểm, tra theo tên
     "GOC": {"bat_buoc_cung_tk": False, "bat_buoc_thoi_gian": False, "min_score": 70},  # Không điều kiện bắt buộc
     "A": {"bat_buoc_cung_tk": True, "bat_buoc_thoi_gian": False, "min_score": 70},    # Bắt buộc cùng tài khoản
     "B": {"bat_buoc_cung_tk": False, "bat_buoc_thoi_gian": False, "min_score": 80},   # Chỉ nâng điểm sàn lên 80
-    "C": {"bat_buoc_cung_tk": True, "bat_buoc_thoi_gian": True, "min_score": 70},     # Bắt buộc cùng TK và giờ (khâu đối soát nâng cao chọn)
+    "C": {"bat_buoc_cung_tk": True, "bat_buoc_thoi_gian": True, "min_score": MIN_SCORE},     # Bắt buộc cùng TK và giờ (khâu đối soát nâng cao chọn)
 }  # Hết bảng phương án
 
 WITHIN_TOLERANCE = "WITHIN_TOLERANCE"  # Nhãn: cùng mã, lệch nhỏ trong ngưỡng
@@ -1051,9 +1037,10 @@ def financial_summary(bank, enterprise, exact, advanced):
 
 
 def calculate_statistics(bank, enterprise, exact, advanced):
+    """Gọi hàm tổng hợp các chỉ tiêu tài chính."""
     return financial_summary(bank, enterprise, exact, advanced)    # Gọi hàm phân tích tài chính để lấy kết quả thống kê.
 
-# M4.06 - PHÂN LOẠI MỨC ĐỘ ƯU TIÊN
+# PHÂN LOẠI MỨC ĐỘ ƯU TIÊN
 
 LOW_THRESHOLD = 10_000       # Ngưỡng sai lệch ưu tiên thấp (VND).
 MEDIUM_THRESHOLD = 100_000   # Ngưỡng sai lệch ưu tiên trung bình (VND).
@@ -1089,7 +1076,7 @@ def classify_transactions(data):
     return result  # Trả về danh sách kết quả.
 
 
-# M4.07 - MERGE SORT
+# MERGE SORT
 
 def _get_abs_diff(row):
     """Đọc trường sai lệch theo chuẩn dữ liệu của nhóm."""
@@ -1118,7 +1105,6 @@ def merge_sort(rows):
 
     def priority(row):
         value = _get_abs_diff(row)                  # Lấy giá trị sai lệch tuyệt đối của một giao dịch.
-        # Trả kết quả cho nơi gọi hàm.
         return (
             value is not None,                      # Ưu tiên giao dịch có giá trị sai lệch xác định.
             value if value is not None else 0       # So sánh theo giá trị sai lệch; None được xem là 0.
@@ -1138,12 +1124,15 @@ def merge_sort(rows):
     return result                                   # Trả về danh sách đã sắp xếp giảm dần.
 
 
-# M4.08 - HEAP VÀ TOP-K
+# HEAP VÀ TOP-K
 
-import heapq                                        # Nhập thư viện heapq để sử dụng cấu trúc Min-Heap.
 
 def get_top_k(data, k=5):
     """Lấy k giao dịch có sai lệch tuyệt đối lớn nhất bằng cấu trúc dữ liệu Min-Heap."""
+
+    # K là số lượng phần tử, không nhận số thực, chuỗi hay bool.
+    if isinstance(k, bool) or not isinstance(k, int):
+        raise TypeError("K phải là số nguyên.")
 
     if k <= 0:                                      # Kiểm tra số lượng phần tử cần lấy.
         return []                                   # Nếu k không dương thì trả về danh sách rỗng.
@@ -1174,56 +1163,40 @@ def get_top_k(data, k=5):
 
     return [item[2] for item in result]             # Chỉ trả về dữ liệu giao dịch, không trả về giá trị phụ trong Heap.
 
-# Xác định FIELDS_TO_COMPARE phục vụ bước xử lý tiếp theo.
 FIELDS_TO_COMPARE = ("transaction_id", "account_id", "amount", "transaction_date", "transaction_time", "status")
 
 def exact_nested_loop(bank_valid, enterprise_valid):
     """Đối soát cấp 1 bằng vòng lặp lồng nhau, không dùng Dictionary/Set để ghép mã."""
-    # Gán (matched, mismatched, bank_only, enterprise_only) từ ([], [], [], []).
     matched, mismatched, bank_only, enterprise_only = [], [], [], []
     for bank_row in bank_valid:  # Với mỗi dòng ngân hàng, quét tuần tự phía doanh nghiệp.
-        # Xác định enterprise_row phục vụ bước xử lý tiếp theo.
         enterprise_row = None
         for candidate in enterprise_valid:  # Đây là vòng quét đối chứng O(n*m).
-            # Kiểm tra điều kiện candidate['transaction_id'] == bank_row['transaction_id'].
             if candidate["transaction_id"] == bank_row["transaction_id"]:
-                # Xác định enterprise_row phục vụ bước xử lý tiếp theo.
                 enterprise_row = candidate
                 # Thoát vòng lặp.
                 break
         if enterprise_row is None:  # Không tìm thấy cùng mã ở nguồn doanh nghiệp.
-            # Thực hiện bank_only.append.
             bank_only.append(bank_row)
             # Chuyển sang lượt duyệt tiếp theo.
             continue
-        # Xác định is_exact phục vụ bước xử lý tiếp theo.
         is_exact = all(bank_row[field] == enterprise_row[field] for field in FIELDS_TO_COMPARE[1:])
-        # Xác định pair phục vụ bước xử lý tiếp theo.
         pair = {"bank": bank_row, "enterprise": enterprise_row}
         if is_exact:  # So sánh các trường còn lại sau khi mã đã khớp.
-            # Thực hiện matched.append.
             matched.append(pair)
         else:
-            # Thực hiện mismatched.append.
             mismatched.append(pair)
     for enterprise_row in enterprise_valid:  # Tìm các giao dịch chỉ có ở phía doanh nghiệp.
         # Xác định danh sách kết quả phù hợp.
         found = False
-        # Duyệt bank_valid theo từng bank_row.
         for bank_row in bank_valid:
-            # Kiểm tra điều kiện bank_row['transaction_id'] == enterprise_row['transaction_id'].
             if bank_row["transaction_id"] == enterprise_row["transaction_id"]:
                 # Xác định danh sách kết quả phù hợp.
                 found = True
                 # Thoát vòng lặp.
                 break
-        # Kiểm tra điều kiện not found.
         if not found:
-            # Thực hiện enterprise_only.append.
             enterprise_only.append(enterprise_row)
-    # Xác định common_count phục vụ bước xử lý tiếp theo.
     common_count = len(matched) + len(mismatched)
-    # Trả kết quả cho nơi gọi hàm.
     return {
         "matched": matched,
         "mismatched": mismatched,
@@ -1240,29 +1213,21 @@ def exact_nested_loop(bank_valid, enterprise_valid):
 
 def canonical_result(result):
     """Chuẩn hóa thứ tự đầu ra để so sánh logic, không phụ thuộc thứ tự duyệt Set."""
-    # Xác định paired phục vụ bước xử lý tiếp theo.
     paired = {}
-    # Duyệt ('matched', 'mismatched') theo từng key.
     for key in ("matched", "mismatched"):
-        # Gán paired[key] từ sorted(((row['bank']['transaction_id'], row['enterprise']['transaction_id'], tuple((row['bank'].get(.
         paired[key] = sorted(
             (row["bank"]["transaction_id"], row["enterprise"]["transaction_id"],
              tuple(row["bank"].get(f) for f in FIELDS_TO_COMPARE),
              tuple(row["enterprise"].get(f) for f in FIELDS_TO_COMPARE))
             for row in result[key]
         )
-    # Xác định bank_only phục vụ bước xử lý tiếp theo.
     bank_only = sorted((row["transaction_id"], tuple(row.get(f) for f in FIELDS_TO_COMPARE)) for row in result["bank_only"])
-    # Xác định enterprise_only phục vụ bước xử lý tiếp theo.
     enterprise_only = sorted((row["transaction_id"], tuple(row.get(f) for f in FIELDS_TO_COMPARE)) for row in result["enterprise_only"])
-    # Trả kết quả cho nơi gọi hàm.
     return paired, bank_only, enterprise_only, result["set_stats"]
-
 
 
 # ==============================================
 # MODULE 6 — TÍCH HỢP VÀ GIAO DIỆN
-# Người phụ trách: khâu tích hợp
 #
 # AI hỗ trợ: ChatGPT (OpenAI).
 # Phạm vi: thiết kế pipeline, xây dựng CLI,
@@ -1271,9 +1236,6 @@ def canonical_result(result):
 # và giải thích mã nguồn trước khi bàn giao.
 # ==============================================
 # khâu tích hợp: adapter giao diện nối các hàm thật của khâu tiền xử lý và đối soát chính xác, khâu đối soát nâng cao và khâu phân tích tài chính.
-import csv  # Đọc/ghi CSV.
-from pathlib import Path  # Tạo và kiểm tra đường dẫn dữ liệu.
-from pprint import pprint  # In kết quả dạng dễ đọc trong CLI.
 
 # Danh sách cột chuẩn của kết quả phẳng, thống nhất với schema đầu ra khâu đối soát nâng cao.
 RESULT_FIELDS = [
@@ -1291,7 +1253,6 @@ def search_transaction(rows, transaction_id):
 
     # Không tìm kiếm nếu mã rỗng.
     if not wanted:
-        # Trả kết quả cho nơi gọi hàm.
         return []
 
     # Duyệt tất cả kết quả đối soát.
@@ -1311,7 +1272,6 @@ def filter_by_status(rows, status):
 
     # Trả danh sách rỗng nếu chưa nhập trạng thái.
     if not wanted:
-        # Trả kết quả cho nơi gọi hàm.
         return []
 
     # Chỉ giữ những dòng có trạng thái phù hợp.
@@ -1326,18 +1286,15 @@ def export_csv(rows, filepath):
     path.parent.mkdir(parents=True, exist_ok=True)  # Tạo thư mục nếu chưa có.
     # Quản lý tài nguyên và tự đóng khi kết thúc.
     with path.open("w", newline="", encoding="utf-8-sig") as file:
-        # Xác định writer phục vụ bước xử lý tiếp theo.
         writer = csv.DictWriter(file, fieldnames=RESULT_FIELDS, extrasaction="ignore")
         writer.writeheader()  # Ghi tiêu đề cột kể cả khi danh sách rỗng.
         writer.writerows(rows)  # Ghi từng dòng phẳng.
-    # Trả kết quả cho nơi gọi hàm.
     return path
 
 
 def _quality_rows(prep, source_name):
     """Chuyển dữ liệu lỗi khâu tiền xử lý và đối soát chính xác thành dòng báo cáo."""
 
-    # Xác định rows phục vụ bước xử lý tiếp theo.
     rows = []
 
     # Duyệt hai nhóm dữ liệu bị cách ly.
@@ -1346,7 +1303,6 @@ def _quality_rows(prep, source_name):
         ("invalids", "INVALID")
     ):
 
-        # Duyệt prep.get(bucket, []) theo từng record.
         for record in prep.get(bucket, []):
 
             # Xác định nguồn giao dịch.
@@ -1393,13 +1349,11 @@ def _quality_rows(prep, source_name):
                 "source": source_name
             })
 
-    # Trả kết quả cho nơi gọi hàm.
     return rows
 
 
 def extract_discrepancies(flat_results):
     """Lấy các cặp đã đối chiếu có sai lệch số để khâu phân tích tài chính sắp xếp/ưu tiên."""
-    # Trả kết quả cho nơi gọi hàm.
     return [
         row for row in flat_results
         if row.get("result_status") in {"WITHIN_TOLERANCE", "DISCREPANCY"}
@@ -1410,7 +1364,6 @@ def extract_discrepancies(flat_results):
 def run_pipeline_from_rows(bank_rows, enterprise_rows):
     """Chạy pipeline nghiệp vụ trên hai danh sách dòng CSV đã đọc."""
     bank_prep = preprocess_data(bank_rows, "BANK")  # khâu tiền xử lý và đối soát chính xác chuẩn hóa và tách dòng lỗi.
-    # Xác định enterprise_prep phục vụ bước xử lý tiếp theo.
     enterprise_prep = preprocess_data(enterprise_rows, "ENTERPRISE")
     exact = exact_matching(bank_prep["valid"], enterprise_prep["valid"])  # khâu tiền xử lý và đối soát chính xác đối soát cấp 1.
     advanced = advanced_match(exact)  # khâu đối soát nâng cao xử lý ngưỡng và đề xuất ứng viên khác mã.
@@ -1419,11 +1372,8 @@ def run_pipeline_from_rows(bank_rows, enterprise_rows):
     discrepancies = extract_discrepancies(flat_results)  # Adapter khâu tích hợp lấy các sai lệch có cặp.
     sorted_discrepancies = merge_sort(discrepancies)  # khâu phân tích tài chính sắp xếp bằng Merge Sort.
     top_k = get_top_k(discrepancies, 5)  # khâu phân tích tài chính lấy tối đa 5 sai lệch lớn nhất bằng Heap.
-    # Xác định quality_rows phục vụ bước xử lý tiếp theo.
     quality_rows = _quality_rows(bank_prep, "BANK") + _quality_rows(enterprise_prep, "ENTERPRISE")
-    # Xác định export_rows phục vụ bước xử lý tiếp theo.
     export_rows = [dict(row, source="MATCHING") for row in flat_results] + quality_rows
-    # Trả kết quả cho nơi gọi hàm.
     return {
         "bank": bank_prep,
         "enterprise": enterprise_prep,
@@ -1441,14 +1391,12 @@ def run_pipeline(bank_csv, enterprise_csv):
     bank_rows = load_csv(str(bank_csv))  # Dùng hàm đọc CSV của khâu tiền xử lý và đối soát chính xác, không gọi tt.read_csv.
     # Xác định danh sách giao dịch doanh nghiệp.
     enterprise_rows = load_csv(str(enterprise_csv))
-    # Trả kết quả cho nơi gọi hàm.
     return run_pipeline_from_rows(bank_rows, enterprise_rows)
 
 
 def cli():
     """Giao diện dòng lệnh của ReconcilePro."""
 
-    # Hiển thị thông tin để theo dõi kết quả xử lý.
     print("===== RECONCILEPRO =====")
 
     # Chọn quy mô dữ liệu.
@@ -1458,9 +1406,7 @@ def cli():
 
     # Kiểm tra lựa chọn.
     if size not in {str(n) for n in DATA_SIZES}:
-        # Hiển thị thông tin để theo dõi kết quả xử lý.
         print("Quy mô không hợp lệ.")
-        # Trả kết quả cho nơi gọi hàm.
         return
 
     # Xác định thư mục chứa CSV.
@@ -1474,53 +1420,38 @@ def cli():
         )
 
     except (OSError, ValueError, KeyError) as exc:
-        # Hiển thị thông tin để theo dõi kết quả xử lý.
         print("Không thể chạy đối soát:", exc)
-        # Trả kết quả cho nơi gọi hàm.
         return
 
-    # Hiển thị thông tin để theo dõi kết quả xử lý.
     print("Đối soát hoàn tất.")
 
     # Lặp menu cho đến khi người dùng chọn thoát.
     while True:
 
-        # Hiển thị thông tin để theo dõi kết quả xử lý.
         print("\n===== MENU CHỨC NĂNG =====")
-        # Hiển thị thông tin để theo dõi kết quả xử lý.
         print("1. Xem thống kê tài chính")
-        # Hiển thị thông tin để theo dõi kết quả xử lý.
         print("2. Xem Top 5 giao dịch sai lệch")
-        # Hiển thị thông tin để theo dõi kết quả xử lý.
         print("3. Tra cứu mã giao dịch")
-        # Hiển thị thông tin để theo dõi kết quả xử lý.
         print("4. Xuất báo cáo CSV")
-        # Hiển thị thông tin để theo dõi kết quả xử lý.
         print("5. Lọc theo trạng thái")
-        # Hiển thị thông tin để theo dõi kết quả xử lý.
         print("6. Xem kết quả đối soát")
-        # Hiển thị thông tin để theo dõi kết quả xử lý.
         print("0. Thoát")
 
         # Xác định lựa chọn chức năng từ người dùng.
         choice = input("Chọn chức năng: ").strip()
 
-        # Kiểm tra điều kiện choice == '1'.
         if choice == "1":
 
             # Hiển thị cấu trúc kết quả dễ đọc.
             pprint(pipeline["statistics"])
 
-        # Kiểm tra điều kiện choice == '2'.
         elif choice == "2":
 
             # Hiển thị cấu trúc kết quả dễ đọc.
             pprint(pipeline["top_k"])
 
-        # Kiểm tra điều kiện choice == '3'.
         elif choice == "3":
 
-            # Xác định key phục vụ bước xử lý tiếp theo.
             key = input("Nhập mã giao dịch: ")
 
             # Xác định danh sách kết quả phù hợp.
@@ -1528,12 +1459,10 @@ def cli():
                 pipeline["results"], key
             )
 
-            # Hiển thị thông tin để theo dõi kết quả xử lý.
             print("Số kết quả:", len(found))
             # Hiển thị cấu trúc kết quả dễ đọc.
             pprint(found)
 
-        # Kiểm tra điều kiện choice == '4'.
         elif choice == "4":
 
             # Xác định đường dẫn tệp kết quả.
@@ -1543,18 +1472,14 @@ def cli():
             )
 
             try:
-                # Xác định output phục vụ bước xử lý tiếp theo.
                 output = export_csv(
                     pipeline["results"], path
                 )
-                # Hiển thị thông tin để theo dõi kết quả xử lý.
                 print("Đã xuất:", output)
 
             except OSError as exc:
-                # Hiển thị thông tin để theo dõi kết quả xử lý.
                 print("Không thể xuất báo cáo:", exc)
 
-        # Kiểm tra điều kiện choice == '5'.
         elif choice == "5":
 
             # Xác định trạng thái giao dịch.
@@ -1565,15 +1490,12 @@ def cli():
                 pipeline["results"], status
             )
 
-            # Hiển thị thông tin để theo dõi kết quả xử lý.
             print("Số kết quả:", len(found))
             # Hiển thị cấu trúc kết quả dễ đọc.
             pprint(found[:20])
 
-        # Kiểm tra điều kiện choice == '6'.
         elif choice == "6":
 
-            # Hiển thị thông tin để theo dõi kết quả xử lý.
             print(
                 "Tổng số dòng:",
                 len(pipeline["results"])
@@ -1582,15 +1504,12 @@ def cli():
             # Chỉ hiển thị 20 dòng để tránh quá dài.
             pprint(pipeline["results"][:20])
 
-        # Kiểm tra điều kiện choice == '0'.
         elif choice == "0":
 
-            # Hiển thị thông tin để theo dõi kết quả xử lý.
             print("Đã kết thúc chương trình.")
             # Thoát vòng lặp.
             break
 
         else:
 
-            # Hiển thị thông tin để theo dõi kết quả xử lý.
             print("Lựa chọn không hợp lệ.")
