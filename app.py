@@ -1,10 +1,15 @@
-"""ReconcilePro V3.1 — giao diện trình diễn học phần BAF713.
+"""ReconcilePro V4.0 — giao diện trình diễn học phần BAF713.
 
 Giao diện chỉ gọi các hàm trong thuat_toan.py; không thay đổi quy tắc
-đối soát, dữ liệu hay kết quả nghiệp vụ của Notebook đã kiểm thử.
+đối soát hay kết quả nghiệp vụ của Notebook đã kiểm thử.
+Phiên bản này hỗ trợ hai CSV đầu vào và benchmark tham chiếu đã chốt.
 """
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from datetime import datetime, timezone
+import csv
+import hashlib
+import io
 import html
 from pprint import pformat
 
@@ -19,7 +24,11 @@ NAVY = "#17365D"
 BG = "#F4F7FB"
 BLUE = "#2563EB"
 RED = "#B52032"
-SIZES = (100, 1000, 10000)
+SIZES = tt.DATA_SIZES
+DEMO_MODE = "Dữ liệu mô phỏng"
+UPLOAD_MODE = "Nhập hai CSV"
+MAX_FILE_MB = 5
+MAX_ROWS = 10_000
 PAGES = ["Tổng quan", "Kết quả đối soát", "Top-K sai lệch", "Tra cứu",
          "CTDL & Giải thuật", "Xuất báo cáo"]
 STATUSES = ["MATCHED", "WITHIN_TOLERANCE", "DISCREPANCY", "REVIEW_REQUIRED",
@@ -70,7 +79,14 @@ st.markdown("""
   padding:1rem 1.05rem 1.5rem !important; box-sizing:border-box;
 }
 [data-testid="stSidebar"] [data-testid="stSidebarContent"] {box-sizing:border-box;}
-[data-testid="stSidebar"] label p {white-space:normal;overflow-wrap:break-word;line-height:1.45;}
+[data-testid="stSidebar"] label p {white-space:normal;overflow-wrap:break-word;line-height:1.45;color:#F1F5F9;}
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {
+  background:#203C56;border:1px dashed #68829B;border-radius:8px;
+}
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzoneInstructions"] p,
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzoneInstructions"] small,
+[data-testid="stSidebar"] [data-testid="stFileUploaderFileName"] {color:#F1F5F9;}
+
 [data-testid="stCaptionContainer"] p {color:#53687D !important; font-size:0.88rem;line-height:1.45;}
 [data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {color:#C9D9EA !important;}
 [data-testid="stMarkdownContainer"] {overflow-wrap:break-word;}
@@ -223,20 +239,142 @@ def metric_cards(stats):
     st.markdown('<div class="rp-grid">' + "".join(cards) + '</div>', unsafe_allow_html=True)
 
 
-# 3. Điều khiển: sinh dữ liệu seed cố định, chỉ chạy lại khi nhấn nút.
+def read_uploaded_csv(content, source_name):
+    """Đọc CSV UTF-8/UTF-8-SIG, kiểm schema 6 cột trước khi gọi lõi."""
+    if not content:
+        raise ValueError(f"{source_name}: file rỗng.")
+    if len(content) > MAX_FILE_MB * 1024 * 1024:
+        raise ValueError(f"{source_name}: file vượt {MAX_FILE_MB} MB.")
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError(f"{source_name}: cần lưu CSV ở mã hóa UTF-8.") from None
+    if "\x00" in text:
+        raise ValueError(f"{source_name}: file không phải CSV văn bản hợp lệ.")
+    try:
+        # DictReader giữ nguyên các trường dạng chuỗi giống tt.load_csv.
+        reader = csv.DictReader(io.StringIO(text, newline=""), strict=True)
+        fields = reader.fieldnames
+        if not fields:
+            raise ValueError(f"{source_name}: thiếu dòng tiêu đề.")
+        expected = set(tt.FIELDS)
+        if len(fields) != len(set(fields)):
+            raise ValueError(f"{source_name}: tên cột bị trùng.")
+        missing = expected - set(fields)
+        extra = set(fields) - expected
+        if missing or extra:
+            details = []
+            if missing:
+                details.append("thiếu cột: " + ", ".join(sorted(missing)))
+            if extra:
+                details.append("cột ngoài mẫu: " + ", ".join(sorted(extra)))
+            raise ValueError(f"{source_name}: " + "; ".join(details) + ".")
+        rows = []
+        for row in reader:
+            # Thiếu ô hoặc thừa ô là lỗi cấu trúc; ô rỗng đúng số cột
+            # vẫn được gửi vào tiền xử lý để phân loại INVALID.
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError(f"{source_name}: sai số cột tại dòng {reader.line_num}.")
+            rows.append(dict(row))
+            if len(rows) > MAX_ROWS:
+                raise ValueError(f"{source_name}: tối đa {MAX_ROWS:,} dòng dữ liệu.")
+    except csv.Error as exc:
+        raise ValueError(f"{source_name}: định dạng CSV lỗi ({exc}).") from None
+    if not rows:
+        raise ValueError(f"{source_name}: file chỉ có tiêu đề, chưa có giao dịch.")
+    return rows
+
+
+def sample_csv_bytes(records):
+    """Tạo CSV nguồn 6 cột từ chính bộ dữ liệu mô phỏng của Notebook."""
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=tt.FIELDS)
+    writer.writeheader()
+    writer.writerows(records)
+    return buffer.getvalue().encode("utf-8-sig")
+
+
+def upload_key(upload):
+    """Nhận diện file theo tên và nội dung; cùng tên nhưng khác dữ liệu vẫn là lần chọn mới."""
+    return upload.name, hashlib.sha256(upload.getvalue()).hexdigest()
+
+
+def reference_benchmark():
+    """Đọc trực tiếp file tham chiếu đi cùng app, không đo lại và không gán số làm tròn."""
+    path = Path(__file__).resolve().parent / "benchmark_reference.csv"
+    table = pd.read_csv(path, encoding="utf-8-sig")
+    required = ["Quy mô gốc", "Bank hợp lệ", "Doanh nghiệp hợp lệ",
+                "Nested Loop (ms), trung vị", "Dictionary + Set (ms), trung vị",
+                "Nested Loop (ms), trung bình", "Dictionary + Set (ms), trung bình",
+                "Nhanh hơn (lần)", "Kết quả tương đương"]
+    if list(table.columns) != required or list(table["Quy mô gốc"]) != list(SIZES):
+        raise ValueError("Benchmark tham chiếu không đúng cấu trúc hoặc quy mô.")
+    times = table[required[3:7]]
+    if times.isna().any().any() or not (times > 0).all().all():
+        raise ValueError("Thời gian đo tham chiếu phải là số dương.")
+    ratio = table["Nested Loop (ms), trung bình"] / table["Dictionary + Set (ms), trung bình"]
+    if not ((ratio - table["Nhanh hơn (lần)"]).abs() < 1e-8).all():
+        raise ValueError("Tỷ số nhanh hơn không tương ứng với số đo.")
+    if not (table["Kết quả tương đương"] == True).all():
+        raise ValueError("Benchmark chưa xác nhận kết quả tương đương.")
+    return table
+
+
+# 3. Điều khiển: hai nguồn dữ liệu, một pipeline nghiệp vụ.
 st.sidebar.markdown('<div class="rp-brand">ReconcilePro</div>'
                     '<div class="rp-brand-sub">Hệ thống đối soát giao dịch<br>HUB · BAF713 · Nhóm 6</div>',
                     unsafe_allow_html=True)
 st.sidebar.markdown("**Thiết lập đối soát**")
-size = st.sidebar.selectbox("Quy mô giao dịch gốc", SIZES, format_func=fmt)
-st.sidebar.caption("Dữ liệu mô phỏng · Seed = 42")
-if st.sidebar.button("Chạy đối soát", type="primary", width="stretch", key="run_btn"):
+mode = st.sidebar.radio("Nguồn dữ liệu", [DEMO_MODE, UPLOAD_MODE], key="rp_source")
+size = None
+bank_upload = enterprise_upload = None
+if mode == DEMO_MODE:
+    size = st.sidebar.selectbox("Quy mô giao dịch gốc", SIZES, format_func=fmt, key="rp_size")
+    st.sidebar.caption("Dữ liệu mô phỏng · Seed = 42")
+    request_key = (DEMO_MODE, size)
+else:
+    st.sidebar.caption("Chỉ sử dụng dữ liệu mô phỏng / đã ẩn danh; không tải dữ liệu khách hàng thật.")
+    bank_upload = st.sidebar.file_uploader("CSV ngân hàng", type="csv", key="bank_csv",
+                                          max_upload_size=MAX_FILE_MB)
+    enterprise_upload = st.sidebar.file_uploader("CSV doanh nghiệp", type="csv", key="enterprise_csv",
+                                                max_upload_size=MAX_FILE_MB)
+    request_key = ((UPLOAD_MODE, upload_key(bank_upload), upload_key(enterprise_upload))
+                   if bank_upload is not None and enterprise_upload is not None else None)
+    if request_key is None:
+        st.sidebar.info("Cần tải đủ hai file CSV để chạy đối soát.")
+    st.sidebar.caption("6 cột chuẩn · UTF-8 · tối đa 10.000 dòng và 5 MB mỗi file.")
+    with st.sidebar.expander("Tải dữ liệu mẫu bộ 100"):
+        bank_sample, ent_sample, _ = tt.generate_data(100, seed=42)
+        st.download_button("CSV ngân hàng mẫu", sample_csv_bytes(bank_sample),
+                           "bank_demo_100.csv", "text/csv", key="sample_bank",
+                           on_click="ignore", width="stretch")
+        st.download_button("CSV doanh nghiệp mẫu", sample_csv_bytes(ent_sample),
+                           "enterprise_demo_100.csv", "text/csv", key="sample_enterprise",
+                           on_click="ignore", width="stretch")
+        st.caption("Hai bộ từ seed = 42, không phải báo cáo kết quả 12 cột.")
+
+if st.sidebar.button("Chạy đối soát", type="primary", width="stretch", key="run_btn",
+                     disabled=request_key is None):
     try:
         with st.spinner("Đang đối soát hai nguồn dữ liệu..."):
-            bank, enterprise, _ = tt.generate_data(size, seed=42)
+            if mode == DEMO_MODE:
+                bank, enterprise, _ = tt.generate_data(size, seed=42)
+                label = f"{fmt(size)} giao dịch gốc · Mô phỏng"
+                filenames = None
+                export_name = f"bao_cao_size_{size}.csv"
+            else:
+                bank = read_uploaded_csv(bank_upload.getvalue(), "Ngân hàng")
+                enterprise = read_uploaded_csv(enterprise_upload.getvalue(), "Doanh nghiệp")
+                label = f"CSV · {fmt(len(bank))} NH / {fmt(len(enterprise))} DN"
+                filenames = (bank_upload.name, enterprise_upload.name)
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+                export_name = f"bao_cao_nhap_csv_{stamp}.csv"
             pipeline = tt.run_pipeline_from_rows(bank, enterprise)
-            # Chỉ ghi kết quả mới khi toàn bộ pipeline chạy thành công.
-            st.session_state["run"] = (size, pipeline)
+            # Chỉ thay kết quả sau khi toàn bộ pipeline thành công.
+            # Không ghi file đầu vào, không lưu kết quả vào thư mục dùng chung.
+            st.session_state["run"] = {"request": request_key, "label": label,
+                                       "mode": mode, "filenames": filenames,
+                                       "export_name": export_name, "pipeline": pipeline}
         st.sidebar.success("Đối soát hoàn tất")
     except Exception as exc:
         st.error(f"Không thể đối soát: {exc}")
@@ -244,7 +382,7 @@ if st.sidebar.button("Chạy đối soát", type="primary", width="stretch", key
 st.sidebar.divider()
 page = st.sidebar.radio("Điều hướng", PAGES, key="rp_navigation")
 st.sidebar.divider()
-st.sidebar.caption("V3.1 · Phiên bản trình diễn")
+st.sidebar.caption("V4.0 · Mô phỏng và nhập CSV")
 
 # Màn hình ban đầu hướng dẫn thao tác, chưa hiển thị số liệu giả.
 descriptions = {
@@ -256,21 +394,35 @@ descriptions = {
     "Xuất báo cáo": "Tải kết quả đối soát theo định dạng CSV chuẩn.",
 }
 run = st.session_state.get("run")
-run_label = (f'<span class="rp-run">{fmt(run[0])} giao dịch gốc · Đã xử lý</span>'
+# Phiên cũ (V3.1) lưu tuple; bỏ trạng thái cũ khi nâng cấp.
+if not isinstance(run, dict):
+    run = None
+is_current = run is not None and run["request"] == request_key
+run_label = (f'<span class="rp-run">{html.escape(run["label"])}'
+             f' · {"Đã xử lý" if is_current else "Kết quả cũ"}</span>'
              if run else "")
 st.markdown(f'<div class="rp-header"><div><h1>{html.escape(page)}</h1>'
             f'<p>{html.escape(descriptions[page])}</p></div>{run_label}</div>',
             unsafe_allow_html=True)
 
 if run is None:
-    st.info("Chọn quy mô 100, 1.000 hoặc 10.000 ở sidebar rồi nhấn Chạy đối soát.")
+    st.info("Chọn bộ mô phỏng hoặc tải lên hai CSV ở sidebar, rồi nhấn Chạy đối soát.")
     st.write("ReconcilePro so sánh giao dịch ngân hàng và doanh nghiệp, phân loại kết quả, "
              "phát hiện sai lệch, hỗ trợ tra cứu và xuất báo cáo.")
+    if mode == UPLOAD_MODE:
+        st.markdown("**Cấu trúc CSV đầu vào (6 cột):**")
+        st.code(", ".join(tt.FIELDS), language=None, wrap_lines=True)
+        st.caption("Ngày YYYY-MM-DD · Giờ HH:MM:SS · Số tiền nguyên dương (VNĐ) · "
+                   "Trạng thái SUCCESS, FAILED hoặc PENDING. Có thể tải hai CSV mẫu ở sidebar.")
     st.stop()
 
-active, p = run
-if active != size:
-    st.warning(f"Đang xem kết quả {fmt(active)} giao dịch. Nhấn Chạy đối soát để cập nhật quy mô {fmt(size)}.")
+if not is_current:
+    st.warning("Đang xem kết quả của lần đối soát trước: " + run["label"] +
+               ". Nguồn dữ liệu đã thay đổi; nhấn Chạy đối soát để cập nhật. "
+               "Tạm khóa tải báo cáo cho đến khi đối soát thành công.")
+if run["filenames"]:
+    st.caption(f"Nguồn của kết quả đang xem: NH — {run['filenames'][0]} | DN — {run['filenames'][1]}")
+p = run["pipeline"]
 rows = p["results"]
 stats = p["statistics"]
 df = pd.DataFrame(rows, columns=tt.RESULT_FIELDS)
@@ -463,45 +615,58 @@ elif page == "CTDL & Giải thuật":
     with st.expander("Giải thích vòng lặp lồng nhau"):
         st.code("for b in bank_valid:\n    for e in enterprise_valid:\n        if b['transaction_id'] == e['transaction_id']:\n            # So sánh các trường còn lại\n            break", language="python", wrap_lines=True)
         st.caption("Ví dụ minh họa cách tìm mã chung; hàm đối chứng đầy đủ là exact_nested_loop trong lõi.")
-    # Số đo và tỷ số lấy từ output Cell 34 Notebook Run All (5 lượt mỗi phương pháp).
-    # Không đo lại Nested Loop trên cloud, tránh làm chậm trình diễn.
-    bench = pd.DataFrame({"Quy mô": [100, 1000, 10000],
-        "Nested Loop (ms)": [1.594, 248.385, 9751.010],
-        "Dictionary + Set (ms)": [0.169, 5.281, 25.680],
-        "Nhanh hơn (lần)": [9.426, 47.034, 379.714]})
-    st.dataframe(bench, hide_index=True, width="stretch", row_height=36,
-                 column_config={
-                     "Quy mô": st.column_config.NumberColumn(format="localized", width="small"),
-                     "Nested Loop (ms)": st.column_config.NumberColumn(format="%.3f", width="medium"),
-                     "Dictionary + Set (ms)": st.column_config.NumberColumn(format="%.3f", width="medium"),
-                     "Nhanh hơn (lần)": st.column_config.NumberColumn(format="%.3f", width="medium"),
-                 })
-    fig = go.Figure()
-    labels = [fmt(n) for n in bench["Quy mô"]]
-    for name, color in [("Nested Loop (ms)", RED), ("Dictionary + Set (ms)", BLUE)]:
-        fig.add_trace(go.Scatter(x=labels, y=bench[name], name=name, mode="lines+markers",
-                                 line=dict(color=color, width=3), marker=dict(size=9),
-                                 hovertemplate="%{x}: %{y:.3f} ms<extra>" + name + "</extra>"))
-    # Đặt nhãn trục ngoài plot: phần bên trái chỉ dành cho số, bên dưới chỉ dành cho tick.
-    st.markdown("**Thời gian trung bình (ms) — thang logarit**")
-    fig.update_yaxes(type="log", gridcolor="#E6ECF3",
-                     tickmode="array", tickvals=[0.1, 1, 10, 100, 1000, 10000],
-                     ticktext=["0,1", "1", "10", "100", "1.000", "10.000"],
-                     range=[-1.15, 4.14])
-    fig.update_xaxes(type="category", categoryorder="array", categoryarray=labels,
-                     tickmode="array", tickvals=labels, ticktext=labels)
-    fig.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.04,
-                                  xanchor="left", x=0, font=dict(size=13)))
-    draw(fig, 385, "benchmark", margins=dict(l=90, r=40, t=75, b=55), legend=True)
-    st.caption("Trục ngang: Quy mô giao dịch gốc (100, 1.000 và 10.000).")
-    st.caption("Số liệu lưu từ Notebook Run All, trung bình 5 lượt; hai phương pháp có kết quả tương đương. "
-               "Không đo trên máy chủ web. n, m là số giao dịch hợp lệ của hai nguồn; "
-               "Big-O trên chỉ áp dụng cho Exact Matching, không phải toàn bộ pipeline.")
+    st.info("Benchmark tham chiếu của nhóm — chốt 23/12/2026. "
+            "Đây là số liệu trên ba bộ mô phỏng seed = 42, không phải phép đo cho CSV vừa tải.")
+    try:
+        reference = reference_benchmark()
+    except (OSError, ValueError, KeyError) as exc:
+        st.error(f"Không đọc được benchmark tham chiếu: {exc}. Kiểm tra benchmark_reference.csv.")
+    else:
+        # Các cột chính trình bày trung bình 5 lượt, tỷ số dùng độ chính xác gốc.
+        bench = reference[["Quy mô gốc", "Nested Loop (ms), trung bình",
+                           "Dictionary + Set (ms), trung bình", "Nhanh hơn (lần)"]].rename(columns={
+            "Quy mô gốc": "Quy mô", "Nested Loop (ms), trung bình": "Nested Loop (ms)",
+            "Dictionary + Set (ms), trung bình": "Dictionary + Set (ms)"})
+        st.dataframe(bench, hide_index=True, width="stretch", row_height=36,
+                     column_config={
+                         "Quy mô": st.column_config.NumberColumn(format="localized", width="small"),
+                         "Nested Loop (ms)": st.column_config.NumberColumn(format="%.3f", width="medium"),
+                         "Dictionary + Set (ms)": st.column_config.NumberColumn(format="%.3f", width="medium"),
+                         "Nhanh hơn (lần)": st.column_config.NumberColumn(format="%.3f", width="medium"),
+                     })
+        fig = go.Figure()
+        labels = [fmt(n) for n in bench["Quy mô"]]
+        for name, color in [("Nested Loop (ms)", RED), ("Dictionary + Set (ms)", BLUE)]:
+            fig.add_trace(go.Scatter(x=labels, y=bench[name], name=name, mode="lines+markers",
+                                     line=dict(color=color, width=3), marker=dict(size=9),
+                                     hovertemplate="%{x}: %{y:.3f} ms<extra>" + name + "</extra>"))
+        # Đặt nhãn trục ngoài plot: phần bên trái chỉ dành cho số, bên dưới chỉ dành cho tick.
+        st.markdown("**Thời gian trung bình (ms) — thang logarit**")
+        fig.update_yaxes(type="log", gridcolor="#E6ECF3",
+                         tickmode="array", tickvals=[0.1, 1, 10, 100, 1000, 10000],
+                         ticktext=["0,1", "1", "10", "100", "1.000", "10.000"],
+                         range=[-1.15, 4.14])
+        fig.update_xaxes(type="category", categoryorder="array", categoryarray=labels,
+                         tickmode="array", tickvals=labels, ticktext=labels)
+        fig.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.04,
+                                      xanchor="left", x=0, font=dict(size=13)))
+        draw(fig, 385, "benchmark", margins=dict(l=90, r=40, t=75, b=55), legend=True)
+        st.caption("Trục ngang: Quy mô giao dịch gốc (100, 1.000 và 10.000).")
+        with st.expander("Xem toàn bộ 9 cột benchmark"):
+            # Làm tròn chỉ ở khâu trình bày, CSV gốc giữ nguyên độ chính xác.
+            st.dataframe(reference.round(3), hide_index=True, width="stretch")
+            st.download_button("Tải benchmark tham chiếu",
+                               (Path(__file__).resolve().parent / "benchmark_reference.csv").read_bytes(),
+                               "benchmark_reference.csv", "text/csv", key="download_reference",
+                               on_click="ignore")
+        st.caption("Trung bình và trung vị từ 5 lượt đo; hai thuật toán có kết quả tương đương. "
+                   "Không đo trên máy chủ web. n, m là số giao dịch hợp lệ; "
+                   "Big-O chỉ áp dụng cho Exact Matching, không phải toàn bộ pipeline.")
 
 
 # 9. Xuất đúng báo cáo của lần chạy hiện tại (không xuất bản dữ liệu đã định dạng).
 elif page == "Xuất báo cáo":
-    filename = f"bao_cao_size_{active}.csv"
+    filename = run["export_name"]
     # Mỗi phiên dùng thư mục tạm riêng, không ghi đè khi nhiều người truy cập.
     with TemporaryDirectory() as tmp:
         path = tt.export_csv(rows, Path(tmp) / filename)
@@ -512,11 +677,12 @@ elif page == "Xuất báo cáo":
     cols[1].metric("Số cột chuẩn", len(tt.RESULT_FIELDS))
     cols[2].metric("Dung lượng", f"{len(content) / 1024:.1f}".replace(".", ",") + " KB")
     st.download_button("Tải báo cáo CSV", content, filename, "text/csv",
-                       type="primary", key="download_csv")
+                       type="primary", key="download_csv", disabled=not is_current,
+                       on_click="ignore")
     st.caption("Giữ nguyên 12 tên trường và giá trị gốc, mã hóa UTF-8-SIG. "
                "Tải toàn bộ kết quả, không phụ thuộc bộ lọc ở trang khác.")
     st.subheader("Xem trước 10 dòng")
     result_table(rows[:10], "export")
 
 st.divider()
-st.caption("ReconcilePro · BAF713 · Nhóm 6 | Dữ liệu mô phỏng phục vụ học tập")
+st.caption("ReconcilePro · BAF713 · Nhóm 6 | Chỉ dùng dữ liệu mô phỏng hoặc đã ẩn danh phục vụ học tập")
