@@ -1,0 +1,62 @@
+RECONCILEPRO V4.0
+BÁO CÁO KẾT QUẢ KIỂM THỬ CỤC BỘ
+
+Ngày chốt benchmark tham chiếu: 23/12/2026
+Môi trường kiểm thử: Python 3.12, Streamlit 1.68.0, pandas 2.2.3, Plotly 6.9.0
+Kết quả tổng hợp: PASS 13/13 nhóm kiểm thử bằng Streamlit AppTest và lõi Python.
+
+1. KẾT QUẢ KIỂM THỬ
+
+01. PASS — Màn hình khởi tạo: khi chưa có file hoặc mới tải lên một file, nút chạy được khóa.
+
+02. PASS — Mô phỏng dữ liệu ở ba quy mô 100, 1.000 và 10.000 giao dịch:
+    - Tổng số dòng báo cáo: 108 / 1.008 / 10.008.
+    - Số giao dịch MATCHED: 66 / 618 / 6.495.
+
+03. PASS — Nhập CSV bộ 100: thống kê và dữ liệu báo cáo tương đương chế độ mô phỏng
+    (so sánh nội dung không phụ thuộc thứ tự); báo cáo có 108 dòng, 12 cột và nút xuất
+    báo cáo ở trạng thái sẵn sàng.
+
+04. PASS — File đầu vào thiếu cột bắt buộc: hệ thống hiển thị thông báo lỗi.
+
+05. PASS — File rỗng hoặc file chỉ có dòng tiêu đề: hệ thống hiển thị thông báo lỗi.
+
+06. PASS — File sai mã hóa hoặc có dòng dữ liệu sai số lượng cột: hệ thống hiển thị
+    thông báo lỗi.
+
+07. PASS — Bộ dữ liệu lỗi quy mô 100: phát hiện 2 DUPLICATE và 3 INVALID.
+
+08. PASS — Điều hướng, lọc MATCHED, Top-K, tra cứu GD00001, bảng benchmark và trang
+    xuất báo cáo hoạt động không lỗi. Các tỷ số benchmark tham chiếu lần lượt là
+    8,089; 34,653; 227,615.
+
+09. PASS — Khi nội dung file thay đổi nhưng tên file không đổi, hệ thống cảnh báo dữ
+    liệu cũ và khóa chức năng xuất cho đến khi chạy đối soát thành công.
+
+10. PASS — Hai file trùng tên và chứa cùng bản ghi hợp lệ: hệ thống vẫn thực hiện
+     đối soát bình thường.
+
+11. PASS — Nhập nhầm file báo cáo có 12 cột làm dữ liệu đầu vào: hệ thống thông báo
+     lỗi cấu trúc file.
+
+12. PASS — Nhập CSV ở quy mô 1.000 và 10.000: thống kê khớp với chế độ mô phỏng;
+     báo cáo lần lượt có 1.008 và 10.008 dòng, với 618 và 6.495 giao dịch MATCHED.
+
+13. PASS — Khi thay đổi quy mô hoặc chuyển nguồn dữ liệu mà chưa chạy đối soát lại,
+     hệ thống hiển thị cảnh báo và khóa chức năng tải báo cáo.
+
+2. CÁC KIỂM CHỨNG BỔ SUNG
+
+- Tệp thuat_toan.py trùng khớp từng byte với mã lõi trong Notebook BenchmarkChot.
+- Tệp benchmark_reference.csv trùng khớp từng byte với tệp CSV đã chốt ngày
+  23/12/2026; dữ liệu trong tệp không bị làm tròn.
+- Tệp requirements.txt được giữ nguyên.
+
+3. PHẠM VI VÀ GIỚI HẠN KIỂM THỬ
+
+Streamlit AppTest được sử dụng để kiểm tra widget và trạng thái phía máy chủ.
+Nội dung xuất được kiểm chứng bằng hàm export_csv thực tế và trạng thái của nút tải.
+
+Chưa xác nhận thao tác tải tệp trên trình duyệt thực tế hoặc mức độ hoàn thiện trực
+quan của ứng dụng trên Streamlit Community Cloud, do môi trường kiểm thử không có
+trình duyệt thực thi. Cần nghiệm thu thủ công sau khi triển khai ứng dụng.
