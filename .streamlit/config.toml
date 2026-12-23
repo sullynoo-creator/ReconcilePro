@@ -1,5 +1,14 @@
+# Giao diện chính sáng, sidebar navy đậm.
 [theme]
+base = "light"
 primaryColor = "#B52032"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#EAF0F8"
+backgroundColor = "#F4F7FB"
+secondaryBackgroundColor = "#FFFFFF"
 textColor = "#17365D"
+font = "sans serif"
+
+[theme.sidebar]
+primaryColor = "#E04B5A"
+backgroundColor = "#102A43"
+secondaryBackgroundColor = "#223F5A"
+textColor = "#F3F7FB"
