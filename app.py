@@ -634,20 +634,61 @@ elif page == "CTDL & Giải thuật":
                          "Dictionary + Set (ms)": st.column_config.NumberColumn(format="%.3f", width="medium"),
                          "Nhanh hơn (lần)": st.column_config.NumberColumn(format="%.3f", width="medium"),
                      })
-        fig = go.Figure()
-        labels = [fmt(n) for n in bench["Quy mô"]]
-        for name, color in [("Nested Loop (ms)", RED), ("Dictionary + Set (ms)", BLUE)]:
-            fig.add_trace(go.Scatter(x=labels, y=bench[name], name=name, mode="lines+markers",
-                                     line=dict(color=color, width=3), marker=dict(size=9),
-                                     hovertemplate="%{x}: %{y:.3f} ms<extra>" + name + "</extra>"))
-        # Đặt nhãn trục ngoài plot: phần bên trái chỉ dành cho số, bên dưới chỉ dành cho tick.
-        st.markdown("**Thời gian trung bình (ms) — thang logarit**")
-        fig.update_yaxes(type="log", gridcolor="#E6ECF3",
-                         tickmode="array", tickvals=[0.1, 1, 10, 100, 1000, 10000],
-                         ticktext=["0,1", "1", "10", "100", "1.000", "10.000"],
-                         range=[-1.15, 4.14])
-        fig.update_xaxes(
+        
+fig = go.Figure()
+
+# Giữ quy mô dưới dạng số nguyên, không chuyển thành chuỗi.
+sizes = bench["Quy mô"].astype(float).tolist()
+
+for name, color in [
+    ("Nested Loop (ms)", RED),
+    ("Dictionary + Set (ms)", BLUE)
+]:
+    fig.add_trace(go.Scatter(
+        x=sizes,
+        y=bench[name],
+        name=name,
+        mode="lines+markers",
+        line=dict(color=color, width=3),
+        marker=dict(size=9),
+        hovertemplate="%{x:,.0f}: %{y:.3f} ms<extra>" + name + "</extra>"
+    ))
+
+st.markdown("**Thời gian trung bình (ms) — thang logarit**")
+
+fig.update_xaxes(
     type="log",
+    tickmode="array",
+    tickvals=[100, 1000, 10000],
+    ticktext=["100", "1.000", "10.000"],
+    gridcolor="#E6ECF3"
+)
+
+fig.update_yaxes(
+    type="log",
+    gridcolor="#E6ECF3",
+    tickmode="array",
+    tickvals=[0.1, 1, 10, 100, 1000, 10000],
+    ticktext=["0,1", "1", "10", "100", "1.000", "10.000"],
+    range=[-1.15, 4.14]
+)
+
+fig.update_layout(
+    legend=dict(
+        orientation="h",
+        yanchor="bottom",
+        y=1.04,
+        xanchor="left",
+        x=0,
+        font=dict(size=13)
+    )
+)
+
+draw(fig, 385, "benchmark",
+     margins=dict(l=90, r=40, t=75, b=55),
+     legend=True)
+st.caption("Trục ngang: Quy mô giao dịch gốc (100, 1.000 và 10.000).")
+
     tickmode="array",
     tickvals=[100, 1000, 10000],
     ticktext=["100", "1.000", "10.000"]
