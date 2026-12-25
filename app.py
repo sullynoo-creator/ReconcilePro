@@ -646,8 +646,12 @@ elif page == "CTDL & Giải thuật":
                          tickmode="array", tickvals=[0.1, 1, 10, 100, 1000, 10000],
                          ticktext=["0,1", "1", "10", "100", "1.000", "10.000"],
                          range=[-1.15, 4.14])
-        fig.update_xaxes(type="category", categoryorder="array", categoryarray=labels,
-                         tickmode="array", tickvals=labels, ticktext=labels)
+        fig.update_xaxes(
+    type="log",
+    tickmode="array",
+    tickvals=[100, 1000, 10000],
+    ticktext=["100", "1.000", "10.000"]
+)
         fig.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.04,
                                       xanchor="left", x=0, font=dict(size=13)))
         draw(fig, 385, "benchmark", margins=dict(l=90, r=40, t=75, b=55), legend=True)
