@@ -11,6 +11,7 @@ import csv
 import hashlib
 import io
 import html
+import re
 from pprint import pformat
 
 import pandas as pd
@@ -599,9 +600,12 @@ elif page == "CTDL & Giải thuật":
         if ei:
             sample = next(iter(ei.values()))
             st.code(repr((sample["account_id"], sample["status"])), language="python")
-        st.write("Ví dụ khóa nhóm (tài khoản, trạng thái) khi đối soát thông minh ở chế độ cơ bản.")
+        st.write("Tuple được dùng thực tế làm khóa nhóm khi Smart Matching lập chỉ mục ứng viên: "
+                 "(account_id, status) ở chế độ cơ bản; cấu hình mở rộng có thể dùng khóa một thành phần "
+                 "hoặc nhóm chung tùy phương án.")
         st.markdown("**Min-Heap và Merge Sort**")
-        st.write("Heap giữ K ứng viên lớn nhất; Merge Sort sắp xếp toàn bộ ứng viên sai lệch giảm dần.")
+        st.write("Cả hai đều được gọi trong pipeline lõi: Merge Sort sắp xếp toàn bộ danh sách sai lệch; "
+                 "Min-Heap chọn tối đa K giao dịch có sai lệch lớn nhất.")
         st.code("Chưa đủ K → thêm vào Heap\nĐủ K → so với gốc nhỏ nhất\nƯu tiên cao hơn → thay gốc\nSắp xếp K kết quả giảm dần", language=None, wrap_lines=True)
         st.caption("Heap: O(r log K + K log K), bộ nhớ phụ O(K), K ≥ 2; K = 1 duyệt O(r). "
                    "Merge Sort: O(r log r), bộ nhớ phụ O(r). r là số ứng viên.")
@@ -666,12 +670,22 @@ elif page == "CTDL & Giải thuật":
 
 # 9. Xuất đúng báo cáo của lần chạy hiện tại (không xuất bản dữ liệu đã định dạng).
 elif page == "Xuất báo cáo":
-    filename = run["export_name"]
+    default_name = Path(run["export_name"]).stem
+    custom_name = st.text_input(
+        "Tên file báo cáo",
+        value=default_name,
+        help="Nhập tên file muốn tải xuống, không cần thêm đuôi .csv.",
+        key=f"report_name_{run['request']}",
+    )
+    # Thay ký tự không hợp lệ bằng dấu gạch dưới; luôn giữ đuôi .csv.
+    safe_name = re.sub(r'[\\/:*?"<>|]+', "_", custom_name).strip(" .")
+    filename = f"{safe_name or default_name}.csv"
+
     # Mỗi phiên dùng thư mục tạm riêng, không ghi đè khi nhiều người truy cập.
     with TemporaryDirectory() as tmp:
         path = tt.export_csv(rows, Path(tmp) / filename)
         content = Path(path).read_bytes()
-    st.write(f"**{filename}**")
+    st.write(f"**Tên file xuất: {filename}**")
     cols = st.columns(3)
     cols[0].metric("Dòng báo cáo", fmt(len(rows)))
     cols[1].metric("Số cột chuẩn", len(tt.RESULT_FIELDS))
@@ -680,7 +694,7 @@ elif page == "Xuất báo cáo":
                        type="primary", key="download_csv", disabled=not is_current,
                        on_click="ignore")
     st.caption("Giữ nguyên 12 tên trường và giá trị gốc, mã hóa UTF-8-SIG. "
-               "Tải toàn bộ kết quả, không phụ thuộc bộ lọc ở trang khác.")
+               "Đổi tên chỉ tác động đến tên tệp tải xuống, không thay đổi dữ liệu.")
     st.subheader("Xem trước 10 dòng")
     result_table(rows[:10], "export")
 
